@@ -20,3 +20,7 @@ uploads/videos/*
 .DS_Store
 Thumbs.db
 
+
+# Old test output, not used by the site
+public/verification_videos
+public/verification_snapshots

@@ -4,6 +4,8 @@ import json
 import base64
 import uuid
 import shutil
+import html
+import re
 from playwright.sync_api import sync_playwright
 
 def validate_and_extract_blueprint(data: dict) -> dict:
@@ -18,7 +20,21 @@ def validate_and_extract_blueprint(data: dict) -> dict:
     if not palette or not copy or not callouts:
         raise ValueError("Incomplete AdBlueprint: missing required 'palette', 'copy', or 'callouts' from vision director")
 
+    # This text ends up inside an HTML page opened from disk. Unescaped markup could read local files.
+    data = dict(data)
+    data['copy'] = escape_text(copy)
+    data['callouts'] = escape_text(callouts)
+    data['palette'] = {k: v if re.fullmatch(r'#[0-9a-fA-F]{3,8}', str(v)) else '#888888' for k, v in palette.items()}
     return data
+
+def escape_text(value):
+    if isinstance(value, str):
+        return html.escape(value)
+    if isinstance(value, list):
+        return [escape_text(v) for v in value]
+    if isinstance(value, dict):
+        return {k: escape_text(v) for k, v in value.items()}
+    return value
 
 def get_framing_css_and_coords(idx: int, bp: dict):
     photo_analysis = bp.get('photo_analysis', [])

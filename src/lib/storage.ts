@@ -5,7 +5,7 @@ import sharp from 'sharp';
 
 const UPLOAD_ROOT = process.env.UPLOAD_DIR || path.join(process.cwd(), 'uploads');
 const PHOTOS_DIR = path.join(UPLOAD_ROOT, 'photos');
-const VIDEOS_DIR = path.join(UPLOAD_ROOT, 'videos');
+export const VIDEOS_DIR = path.join(UPLOAD_ROOT, 'videos');
 
 export function ensureUploadDirs() {
   if (!fs.existsSync(PHOTOS_DIR)) {

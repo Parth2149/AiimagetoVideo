@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import fs from 'node:fs';
 import path from 'node:path';
+import { Readable } from 'node:stream';
 import { getPhotoFilePath, getVideoFilePath } from '@/lib/storage';
 
 export const dynamic = 'force-dynamic';
@@ -41,11 +42,13 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   // Video Streaming with Range request support
   const range = request.headers.get('range');
   if (range && type === 'videos') {
-    const parts = range.replace(/bytes=/, '').split('-');
-    const start = parseInt(parts[0], 10);
-    const end = parts[1] ? parseInt(parts[1], 10) : fileSize - 1;
+    const m = range.match(/^bytes=(\d*)-(\d*)$/);
+    const suffix = m && !m[1] && m[2] ? Number(m[2]) : null;
+    const start = suffix !== null ? Math.max(0, fileSize - suffix) : Number(m?.[1] || 0);
+    // Players may ask past the end of the file; the standard says to clamp, not to refuse.
+    const end = suffix === null && m?.[2] ? Math.min(Number(m[2]), fileSize - 1) : fileSize - 1;
 
-    if (start >= fileSize || end >= fileSize || start > end) {
+    if (!m || start >= fileSize || start > end) {
       return new NextResponse('Requested range not satisfiable', {
         status: 416,
         headers: { 'Content-Range': `bytes */${fileSize}` },
@@ -54,13 +57,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
     const chunkSize = end - start + 1;
     const stream = fs.createReadStream(filePath, { start, end });
-    const webStream = new ReadableStream({
-      start(controller) {
-        stream.on('data', (chunk) => controller.enqueue(chunk));
-        stream.on('end', () => controller.close());
-        stream.on('error', (err) => controller.error(err));
-      },
-    });
+    const webStream = Readable.toWeb(stream) as ReadableStream;
 
     const headers: Record<string, string> = {
       'Content-Range': `bytes ${start}-${end}/${fileSize}`,
@@ -81,13 +78,7 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
 
   // Full file read stream
   const nodeStream = fs.createReadStream(filePath);
-  const webStream = new ReadableStream({
-    start(controller) {
-      nodeStream.on('data', (chunk) => controller.enqueue(chunk));
-      nodeStream.on('end', () => controller.close());
-      nodeStream.on('error', (err) => controller.error(err));
-    },
-  });
+  const webStream = Readable.toWeb(nodeStream) as ReadableStream;
 
   const headers: Record<string, string> = {
     'Content-Length': fileSize.toString(),

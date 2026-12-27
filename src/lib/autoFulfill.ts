@@ -4,14 +4,26 @@ import crypto from 'node:crypto';
 import { execFile } from 'node:child_process';
 import util from 'node:util';
 import { getOrderById, getOrderPhotos, updateOrderStatus, attachVideoToOrder, failOrder, VideoStyle } from './db';
-import { ensureUploadDirs, getPhotoFilePath } from './storage';
+import { ensureUploadDirs, getPhotoFilePath, VIDEOS_DIR } from './storage';
 import { generateAdBlueprint, AdBlueprint } from './blueprint';
 import { generateLifestyleDirectorPlan, LifestyleDirectorPlan } from './lifestyleDirector';
 
 const execFileAsync = util.promisify(execFile);
 
-export async function triggerAutoFulfill(orderId: string): Promise<void> {
-  setTimeout(async () => {
+/** Debian images ship `python3` only; calling `python` there fails with ENOENT. */
+const PYTHON = process.env.PYTHON_BIN || (process.platform === 'win32' ? 'python' : 'python3');
+
+/** The studio renders in the browser. This older Python renderer is opt-in and needs a large server. */
+export const serverRenderEnabled = process.env.SERVER_RENDER === '1';
+
+// Each job starts a full browser, so run them one after another.
+let queue: Promise<void> = Promise.resolve();
+
+export function triggerAutoFulfill(orderId: string): void {
+  queue = queue.then(() => fulfill(orderId));
+}
+
+async function fulfill(orderId: string): Promise<void> {
     const jobId = `job_${orderId}_${crypto.randomBytes(4).toString('hex')}`;
     try {
       const order = getOrderById(orderId);
@@ -54,7 +66,7 @@ export async function triggerAutoFulfill(orderId: string): Promise<void> {
 
         ensureUploadDirs();
         const videoFilename = `video_ad_${orderId}_${Date.now()}.mp4`;
-        const targetVideoPath = path.join(process.cwd(), 'uploads', 'videos', videoFilename);
+        const targetVideoPath = path.join(VIDEOS_DIR, videoFilename);
 
         const tempPlanPath = path.join(process.cwd(), `temp_plan_${jobId}.json`);
         fs.writeFileSync(
@@ -66,7 +78,7 @@ export async function triggerAutoFulfill(orderId: string): Promise<void> {
         console.log(`[${jobId}] Executing reference-anchored lifestyle video engine with ${photoPaths.length} photo(s)...`);
 
         try {
-          await execFileAsync('python', [
+          await execFileAsync(PYTHON, [
             lifestyleScript,
             photoPaths[0],
             tempPlanPath,
@@ -156,7 +168,7 @@ export async function triggerAutoFulfill(orderId: string): Promise<void> {
       ensureUploadDirs();
 
       const videoFilename = `video_ad_${orderId}_${Date.now()}.mp4`;
-      const targetVideoPath = path.join(process.cwd(), 'uploads', 'videos', videoFilename);
+      const targetVideoPath = path.join(VIDEOS_DIR, videoFilename);
 
       // 3. Render real custom video ad from the uploaded product photos using our multi-style renderer
       const tempMetaPath = path.join(process.cwd(), `temp_meta_${jobId}.json`);
@@ -169,7 +181,7 @@ export async function triggerAutoFulfill(orderId: string): Promise<void> {
       console.log(`[${jobId}] Rendering multi-angle video ad in style: ${style}...`);
 
       try {
-        await execFileAsync('python', [
+        await execFileAsync(PYTHON, [
           renderScript,
           photoPaths[0],
           tempMetaPath,
@@ -201,7 +213,7 @@ export async function triggerAutoFulfill(orderId: string): Promise<void> {
     } catch (err: any) {
       const errMsg = err?.message || String(err);
       console.error(`[${jobId}] Error fulfilling order ${orderId}:`, errMsg);
-      failOrder(orderId, errMsg);
+      // Details stay in the server log; customers get something they can act on.
+      failOrder(orderId, 'The video could not be made. Please use the studio to make it in your browser.');
     }
-  }, 100);
 }

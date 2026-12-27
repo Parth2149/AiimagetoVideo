@@ -1,0 +1,812 @@
+'use client';
+
+import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
+import { Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
+import { Dices, ImagePlus, Link2, Loader2, Lock, RotateCcw, Sparkles, Star, Upload, X } from 'lucide-react';
+import {
+  CATEGORIES,
+  EMPTY_BRIEF,
+  TONES,
+  defaultDuration,
+  parseFeatures,
+  toneToMusic,
+  writeCopy,
+  type BriefInput,
+} from '@/lib/studio/copywriter';
+import { applyPins, autoPalette, loadPhoto, paletteFromAccent, removeBackdrop, suggestPins } from '@/lib/studio/image';
+import { TRACKS, buildSoundtrack, decodeAudio } from '@/lib/studio/music';
+import {
+  FORMATS,
+  type AdCopy,
+  type AdProject,
+  type CategoryId,
+  type FormatId,
+  type LoadedPhoto,
+  type MusicId,
+  type StudioAssets,
+  type StyleId,
+  type ThemeId,
+  type ToneId,
+} from '@/lib/studio/types';
+import ExportPanel from './ExportPanel';
+import PinEditor from './PinEditor';
+import PreviewPlayer from './PreviewPlayer';
+import VoiceRecorder from './VoiceRecorder';
+
+const display = Playfair_Display({ subsets: ['latin', 'latin-ext'], weight: ['700'], style: ['normal', 'italic'] });
+const sans = Plus_Jakarta_Sans({ subsets: ['latin', 'latin-ext'], weight: ['500', '600', '700', '800'] });
+const fonts = { display: display.style.fontFamily, sans: sans.style.fontFamily };
+
+const MAX_PHOTOS = 5;
+const MAX_BYTES = 25 * 1024 * 1024;
+const STORE = 'videlto.studio.v1';
+
+const STYLES: { id: StyleId; name: string; what: string }[] = [
+  { id: 'explainer', name: 'Explainer', what: 'Pointers label the features on your photo' },
+  { id: 'spotlight', name: 'Spotlight', what: 'Big headline, slow zoom and an offer badge' },
+  { id: 'story', name: 'Story', what: 'Full-screen photos with film-style captions' },
+];
+
+/** Old links used longer names, so keep them working. */
+const STYLE_ALIASES: Record<string, StyleId> = {
+  style1_explainer: 'explainer',
+  style2_spotlight: 'spotlight',
+  style3_lifestyle: 'story',
+  explainer: 'explainer',
+  spotlight: 'spotlight',
+  story: 'story',
+};
+
+interface Photo {
+  id: string;
+  name: string;
+  thumb: string;
+  original: HTMLCanvasElement;
+  cut: HTMLCanvasElement | null;
+  useCut: boolean;
+}
+
+type Overrides = Partial<Pick<AdCopy, 'eyebrow' | 'hook' | 'hookAccent' | 'sub'>>;
+
+interface Saved {
+  brief: BriefInput;
+  style: StyleId;
+  format: FormatId;
+  duration: number;
+  music: MusicId;
+  volume: number;
+  theme: ThemeId;
+  accent: string | null;
+  logo: string | null;
+  paid: boolean;
+}
+
+const field =
+  'w-full px-3.5 py-2.5 rounded-xl bg-canvas-subtle/40 border border-border focus:border-ink focus:outline-none focus:ring-1 focus:ring-ink text-sm text-ink placeholder:text-ink-muted/70';
+
+function Card({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <section className="bg-white p-5 sm:p-6 rounded-3xl border border-border shadow-card space-y-4">
+      <div>
+        <h2 className="text-base font-bold text-ink">{title}</h2>
+        {hint && <p className="text-xs text-ink-secondary mt-0.5">{hint}</p>}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Label({ text, note, children }: { text: string; note?: string; children: React.ReactNode }) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-xs font-semibold text-ink">
+        {text} {note && <span className="font-normal text-ink-muted">{note}</span>}
+      </span>
+      {children}
+    </label>
+  );
+}
+
+function Choice<T extends string>({ label, options, value, onChange }: { label: string; options: { id: T; label: string; hint?: string }[]; value: T; onChange: (v: T) => void }) {
+  return (
+    <div role="group" aria-label={label} className="flex flex-wrap gap-2">
+      {options.map((o) => (
+        <button
+          key={o.id}
+          type="button"
+          aria-pressed={value === o.id}
+          onClick={() => onChange(o.id)}
+          title={o.hint}
+          className={`px-3 py-2 rounded-xl border text-xs font-semibold transition-colors ${
+            value === o.id ? 'bg-ink text-white border-ink' : 'bg-white text-ink-secondary border-border hover:border-border-strong'
+          }`}
+        >
+          {o.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+export default function Studio() {
+  const [photos, setPhotos] = useState<Photo[]>([]);
+  const [loadingPhotos, setLoadingPhotos] = useState(false);
+  const [dragging, setDragging] = useState(false);
+  const [url, setUrl] = useState('');
+  const [message, setMessage] = useState<string | null>(null);
+
+  const [style, setStyle] = useState<StyleId>('explainer');
+  const [format, setFormat] = useState<FormatId>('9:16');
+  const [duration, setDuration] = useState(10);
+  const [paid, setPaid] = useState(false);
+  const [brief, setBrief] = useState<BriefInput>(EMPTY_BRIEF);
+  const [seed, setSeed] = useState(0);
+  const [overrides, setOverrides] = useState<Overrides>({});
+  const [pins, setPins] = useState<{ x: number; y: number }[]>([]);
+
+  const [theme, setTheme] = useState<ThemeId>('dark');
+  const [accent, setAccent] = useState<string | null>(null);
+  const [logo, setLogo] = useState<{ canvas: HTMLCanvasElement; data: string } | null>(null);
+
+  const [music, setMusic] = useState<MusicId>('upbeat');
+  const [volume, setVolume] = useState(0.7);
+  const [customTrack, setCustomTrack] = useState<{ name: string; buffer: AudioBuffer } | null>(null);
+  const [voice, setVoice] = useState<AudioBuffer | null>(null);
+  const [soundtrack, setSoundtrack] = useState<AudioBuffer | null>(null);
+
+  const [fontsReady, setFontsReady] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [aiReady, setAiReady] = useState(false);
+  const [aiBusy, setAiBusy] = useState(false);
+  const [restored, setRestored] = useState(false);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  /* ----------------------------------------------------- saved settings */
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE) || 'null') as Partial<Saved> | null;
+      if (saved) {
+        if (saved.brief) setBrief({ ...EMPTY_BRIEF, ...saved.brief });
+        if (saved.style) setStyle(saved.style);
+        if (saved.format) setFormat(saved.format);
+        if (saved.duration) setDuration(saved.duration);
+        if (saved.paid) setPaid(true);
+        if (saved.music && saved.music !== 'custom') setMusic(saved.music);
+        if (typeof saved.volume === 'number') setVolume(saved.volume);
+        if (saved.theme) setTheme(saved.theme);
+        if (saved.accent) setAccent(saved.accent);
+        if (saved.logo) {
+          const data = saved.logo;
+          fetch(data)
+            .then((r) => r.blob())
+            .then((b) => loadPhoto(b, 600))
+            .then((canvas) => setLogo({ canvas, data }))
+            .catch(() => {});
+        }
+      }
+    } catch {
+      // Storage can be blocked or corrupt; the studio works without it.
+    }
+    const params = new URLSearchParams(window.location.search);
+    const wanted = STYLE_ALIASES[params.get('style') ?? ''];
+    if (wanted) {
+      setStyle(wanted);
+      setDuration(defaultDuration(wanted));
+    }
+    const size = FORMATS.find((f) => f.id === params.get('format'));
+    if (size) setFormat(size.id);
+    setRestored(true);
+    fetch('/api/ai-copy')
+      .then((r) => r.json())
+      .then((d) => setAiReady(Boolean(d.enabled)))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!restored) return;
+    const data: Saved = { brief, style, format, duration, music, volume, theme, accent, logo: logo?.data ?? null, paid };
+    try {
+      localStorage.setItem(STORE, JSON.stringify(data));
+    } catch {
+      // Full or blocked storage only means settings are not remembered.
+    }
+  }, [restored, brief, style, format, duration, music, volume, theme, accent, logo, paid]);
+
+  /* ------------------------------------------------------------- photos */
+
+  const addFiles = useCallback(
+    async (files: File[]) => {
+      setMessage(null);
+      const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|jfif|avif)$/i.test(f.name));
+      if (!images.length) {
+        if (files.length) setMessage('Please choose image files (JPG, PNG or WebP).');
+        return;
+      }
+      const room = MAX_PHOTOS - photos.length;
+      if (images.length > room) setMessage(`You can use up to ${MAX_PHOTOS} photos, so only the first ones were added.`);
+      setLoadingPhotos(true);
+      const added: Photo[] = [];
+      for (const file of images.slice(0, room)) {
+        if (file.size > MAX_BYTES) {
+          setMessage(`${file.name} is larger than 25 MB.`);
+          continue;
+        }
+        try {
+          const original = await loadPhoto(file);
+          added.push({
+            id: crypto.randomUUID(),
+            name: file.name,
+            thumb: URL.createObjectURL(file),
+            original,
+            cut: removeBackdrop(original),
+            useCut: false,
+          });
+        } catch (err) {
+          setMessage(`${file.name}: ${(err as Error).message}`);
+        }
+      }
+      setLoadingPhotos(false);
+      if (!added.length) return;
+      if (!photos.length) setPins(suggestPins({ canvas: added[0].original, cutout: false }));
+      setPhotos((p) => [...p, ...added]);
+    },
+    [photos.length]
+  );
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      const files = Array.from(e.clipboardData?.files ?? []);
+      if (files.length) {
+        e.preventDefault();
+        void addFiles(files);
+      }
+    };
+    window.addEventListener('paste', onPaste);
+    return () => window.removeEventListener('paste', onPaste);
+  }, [addFiles]);
+
+  const updatePhotos = (next: Photo[]) => {
+    const before = photos[0];
+    const now = next[0];
+    if (now && (before?.id !== now.id || before.useCut !== now.useCut)) {
+      setPins(suggestPins({ canvas: now.useCut && now.cut ? now.cut : now.original, cutout: now.useCut }));
+    }
+    photos.filter((p) => !next.some((n) => n.id === p.id)).forEach((p) => URL.revokeObjectURL(p.thumb));
+    setPhotos(next);
+  };
+
+  const addFromUrl = async () => {
+    const target = url.trim();
+    if (!target) return;
+    setMessage(null);
+    setLoadingPhotos(true);
+    try {
+      const res = await fetch(`/api/fetch-image?url=${encodeURIComponent(target)}`);
+      if (!res.ok) {
+        const body = await res.json().catch(() => ({}));
+        throw new Error(body.error || 'That image link did not work.');
+      }
+      const blob = await res.blob();
+      await addFiles([new File([blob], 'linked-photo.jpg', { type: blob.type })]);
+      setUrl('');
+    } catch (err) {
+      setMessage((err as Error).message);
+    } finally {
+      setLoadingPhotos(false);
+    }
+  };
+
+  const useSample = async () => {
+    setLoadingPhotos(true);
+    try {
+      const blob = await (await fetch('/burger-and-fries.jpg')).blob();
+      if (!brief.product) {
+        setBrief((b) => ({
+          ...b,
+          product: 'Double Burger & Fries',
+          brand: 'Corner Grill',
+          category: 'food',
+          features: 'Double patty: Stacked high\nMelted cheese\nCrispy fries: Straight from the fryer\nFresh salad',
+          offer: 'Combo deal',
+          price: '$9.99',
+          cta: 'Order now',
+          link: '@cornergrill',
+        }));
+      }
+      await addFiles([new File([blob], 'sample-burger.jpg', { type: 'image/jpeg' })]);
+    } catch {
+      setMessage('The sample photo could not be loaded.');
+    } finally {
+      setLoadingPhotos(false);
+    }
+  };
+
+  /* --------------------------------------------------------- derived ad */
+
+  const loaded: LoadedPhoto[] = useMemo(
+    () => photos.map((p) => (p.useCut && p.cut ? { canvas: p.cut, cutout: true } : { canvas: p.original, cutout: false })),
+    [photos]
+  );
+
+  const copy: AdCopy = useMemo(() => {
+    const base = writeCopy(brief, seed);
+    return { ...base, ...overrides, callouts: applyPins(base.callouts, pins) };
+  }, [brief, seed, overrides, pins]);
+
+  const palette = useMemo(() => {
+    if (accent) return paletteFromAccent(accent, theme);
+    return loaded[0] ? autoPalette(loaded[0].canvas, theme) : paletteFromAccent('#e0a23b', theme);
+  }, [loaded, accent, theme]);
+
+  const project: AdProject = useMemo(
+    () => ({ style, format, duration, copy, palette, theme, paid }),
+    [style, format, duration, copy, palette, theme, paid]
+  );
+  const shown = useDeferredValue(project);
+
+  const assets: StudioAssets | null = useMemo(
+    () => (loaded.length && fontsReady ? { photos: loaded, logo: logo?.canvas ?? null, fonts } : null),
+    [loaded, logo, fontsReady]
+  );
+
+  // Canvas text silently falls back if a web font is not loaded yet, so load the exact glyphs first.
+  const allText = [copy.hook, copy.hookAccent, copy.sub, copy.brand, copy.cta, copy.link, copy.offer, copy.price, brief.features].join(' ');
+  useEffect(() => {
+    let live = true;
+    const glyphs = `${allText} 0123456789→`;
+    Promise.all([
+      document.fonts.load(`700 40px ${fonts.display}`, glyphs),
+      document.fonts.load(`italic 700 40px ${fonts.display}`, glyphs),
+      ...[500, 600, 700, 800].map((w) => document.fonts.load(`${w} 40px ${fonts.sans}`, glyphs)),
+    ])
+      .catch(() => {})
+      .then(() => live && setFontsReady(true));
+    return () => {
+      live = false;
+    };
+  }, [allText]);
+
+  useEffect(() => {
+    let live = true;
+    buildSoundtrack({ music, volume, custom: customTrack?.buffer, voice }, duration)
+      .then((b) => live && setSoundtrack(b))
+      .catch(() => live && setSoundtrack(null));
+    return () => {
+      live = false;
+    };
+  }, [music, volume, customTrack, voice, duration]);
+
+  const set = <K extends keyof BriefInput>(key: K, value: BriefInput[K]) => setBrief((b) => ({ ...b, [key]: value }));
+  const featureCount = parseFeatures(brief.features).length;
+
+  const improveWithAi = async () => {
+    if (!photos[0] || aiBusy) return;
+    setAiBusy(true);
+    setMessage(null);
+    try {
+      const source = loaded[0].canvas;
+      const scale = Math.min(1, 640 / Math.max(source.width, source.height));
+      const small = document.createElement('canvas');
+      small.width = Math.round(source.width * scale);
+      small.height = Math.round(source.height * scale);
+      const ctx = small.getContext('2d')!;
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, small.width, small.height);
+      ctx.drawImage(source, 0, 0, small.width, small.height);
+      const res = await fetch('/api/ai-copy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ image: small.toDataURL('image/jpeg', 0.8).split(',')[1], brief }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error);
+      setBrief((b) => ({
+        ...b,
+        product: b.product || data.product,
+        features: data.callouts.map((c: { title: string; note: string }) => (c.note ? `${c.title}: ${c.note}` : c.title)).join('\n'),
+      }));
+      setPins((old) => data.callouts.map((c: { x: number; y: number }, i: number) => ({ x: c.x ?? old[i]?.x, y: c.y ?? old[i]?.y })));
+      setOverrides({ eyebrow: data.eyebrow, hook: data.hook, hookAccent: data.hookAccent });
+    } catch (err) {
+      setMessage((err as Error).message || 'AI writing is busy. The built-in writer still works.');
+    } finally {
+      setAiBusy(false);
+    }
+  };
+
+  const reset = () => {
+    if (!window.confirm('Clear your text, brand and settings? Your photos stay.')) return;
+    setBrief(EMPTY_BRIEF);
+    setOverrides({});
+    setAccent(null);
+    setLogo(null);
+    setTheme('dark');
+    setVoice(null);
+    setCustomTrack(null);
+    setPaid(false);
+    setMusic('upbeat');
+  };
+
+  const calloutLabels = copy.callouts.map((c) => c.title);
+
+  return (
+    <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <div className="mb-6 sm:mb-8 space-y-2">
+        <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-ink">Make a video ad from your photos</h1>
+        <p className="text-sm sm:text-base text-ink-secondary max-w-2xl">
+          Add a photo, type a few words, download an MP4. Free, no account, no watermark.
+        </p>
+        <p className="text-xs text-ink-secondary flex items-center gap-1.5">
+          <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+          Videos are made on your device. Your photos are not uploaded.
+        </p>
+      </div>
+
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
+        <div className="lg:col-span-5 lg:order-2 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1 space-y-4">
+          <div role="group" aria-label="Video size" className="grid grid-cols-4 gap-2">
+            {FORMATS.map((f) => (
+              <button
+                key={f.id}
+                type="button"
+                aria-pressed={format === f.id}
+                onClick={() => setFormat(f.id)}
+                title={f.use}
+                className={`py-2 rounded-xl border text-center ${
+                  format === f.id ? 'bg-ink text-white border-ink' : 'bg-white text-ink border-border hover:border-border-strong'
+                }`}
+              >
+                <span className="block text-xs font-bold">{f.id}</span>
+                <span className="block text-[11px] opacity-80">{f.label}</span>
+              </button>
+            ))}
+          </div>
+          {format === '9:16' && (
+            <label className="flex items-start gap-2 text-xs text-ink-secondary">
+              <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="mt-0.5 accent-ink" />
+              <span>
+                <strong className="text-ink">This is a paid ad.</strong> Keeps text above the button apps add to ads.
+              </span>
+            </label>
+          )}
+          {assets ? (
+            <PreviewPlayer project={shown} assets={assets} soundtrack={soundtrack} paused={exporting} />
+          ) : (
+            <button
+              type="button"
+              onClick={() => fileRef.current?.click()}
+              className="w-full min-h-[260px] lg:min-h-[420px] rounded-3xl border border-border bg-canvas-subtle/60 flex flex-col items-center justify-center gap-3 p-6 text-center"
+            >
+              <ImagePlus className="w-8 h-8 text-ink-muted" />
+              <span className="text-sm font-semibold text-ink">Your ad plays here</span>
+              <span className="text-xs text-ink-secondary">Add a photo to see it move.</span>
+            </button>
+          )}
+          <ExportPanel project={project} assets={assets} soundtrack={soundtrack} brief={brief} onBusyChange={setExporting} />
+        </div>
+
+        <div className="lg:col-span-7 lg:order-1 space-y-5">
+          <Card title="1. Photos" hint={`Up to ${MAX_PHOTOS}. The first one is the main shot.`}>
+            <input
+              ref={fileRef}
+              type="file"
+              multiple
+              accept="image/*"
+              aria-label="Choose product photos"
+              className="sr-only"
+              onChange={(e) => {
+                void addFiles(Array.from(e.target.files ?? []));
+                e.target.value = '';
+              }}
+            />
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragging(true);
+              }}
+              onDragLeave={() => setDragging(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragging(false);
+                void addFiles(Array.from(e.dataTransfer.files));
+              }}
+              className={`rounded-2xl border-2 border-dashed p-5 text-center space-y-3 ${dragging ? 'border-ink bg-canvas-subtle' : 'border-border-strong bg-canvas-subtle/30'}`}
+            >
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <button
+                  type="button"
+                  disabled={loadingPhotos || photos.length >= MAX_PHOTOS}
+                  onClick={() => fileRef.current?.click()}
+                  className="btn-glossy px-5 py-3 rounded-xl text-sm font-semibold inline-flex items-center gap-2"
+                >
+                  {loadingPhotos ? <Loader2 className="w-4 h-4 animate-spin" /> : <Upload className="w-4 h-4" />}
+                  {photos.length ? 'Add another photo' : 'Choose photos'}
+                </button>
+                {!photos.length && (
+                  <button type="button" disabled={loadingPhotos} onClick={useSample} className="px-5 py-3 rounded-xl border border-border bg-white text-sm font-semibold text-ink">
+                    Try a sample
+                  </button>
+                )}
+              </div>
+              <p className="text-xs text-ink-secondary">You can also drag photos here or paste them.</p>
+            </div>
+
+            {photos.length > 0 && (
+              <ul className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+                {photos.map((p, i) => (
+                  <li key={p.id} className="rounded-2xl border border-border overflow-hidden bg-white">
+                    <div className="relative aspect-[4/3] bg-canvas-subtle">
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={p.thumb} alt={p.name} className="w-full h-full object-contain" />
+                      <button
+                        type="button"
+                        aria-label={`Remove ${p.name}`}
+                        onClick={() => updatePhotos(photos.filter((x) => x.id !== p.id))}
+                        className="absolute top-1.5 right-1.5 w-8 h-8 rounded-full bg-white border border-border flex items-center justify-center shadow-sm"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="p-2 space-y-1.5 text-xs">
+                      {i === 0 ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-ink">
+                          <Star className="w-3.5 h-3.5 fill-current" /> Main photo
+                        </span>
+                      ) : (
+                        <button type="button" onClick={() => updatePhotos([p, ...photos.filter((x) => x.id !== p.id)])} className="font-semibold text-ink underline">
+                          Make main
+                        </button>
+                      )}
+                      {p.cut && (
+                        <label className="flex items-center gap-1.5 text-ink-secondary">
+                          <input type="checkbox" checked={p.useCut} onChange={(e) => updatePhotos(photos.map((x) => (x.id === p.id ? { ...x, useCut: e.target.checked } : x)))} />
+                          Remove background
+                        </label>
+                      )}
+                    </div>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void addFromUrl();
+              }}
+              className="flex items-center gap-2"
+            >
+              <Link2 className="w-4 h-4 text-ink-muted shrink-0" />
+              <input type="url" value={url} onChange={(e) => setUrl(e.target.value)} placeholder="Or paste an image link" aria-label="Image link" className={field} />
+              <button type="submit" disabled={!url.trim() || loadingPhotos || photos.length >= MAX_PHOTOS} className="px-4 py-2.5 rounded-xl border border-border bg-white text-sm font-semibold disabled:opacity-50">
+                Add
+              </button>
+            </form>
+            {message && (
+              <p role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl p-3">
+                {message}
+              </p>
+            )}
+          </Card>
+
+          <Card title="2. Style">
+            <div role="group" aria-label="Ad style" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              {STYLES.map((s) => (
+                <button
+                  key={s.id}
+                  type="button"
+                  aria-pressed={style === s.id}
+                  onClick={() => {
+                    setStyle(s.id);
+                    setDuration(defaultDuration(s.id));
+                  }}
+                  className={`p-4 rounded-2xl border text-left ${style === s.id ? 'border-ink ring-1 ring-ink bg-canvas-subtle/50' : 'border-border bg-white hover:border-border-strong'}`}
+                >
+                  <span className="block text-sm font-bold text-ink">{s.name}</span>
+                  <span className="block text-xs text-ink-secondary mt-1">{s.what}</span>
+                </button>
+              ))}
+            </div>
+            <Label text="Length" note={`${duration} seconds`}>
+              <input type="range" min={6} max={20} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="w-full accent-ink" />
+            </Label>
+          </Card>
+
+          <Card title="3. Words" hint="Only what you type goes in the ad as a claim. Nothing is made up about your product.">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Label text="Product name">
+                <input className={field} maxLength={48} value={brief.product} onChange={(e) => set('product', e.target.value)} placeholder="Handmade leather wallet" />
+              </Label>
+              <Label text="Type of product">
+                <select className={field} value={brief.category} onChange={(e) => set('category', e.target.value as CategoryId)}>
+                  {CATEGORIES.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.label}
+                    </option>
+                  ))}
+                </select>
+              </Label>
+            </div>
+            <Label text="Features" note="one per line, up to 4. Add a short note after a colon.">
+              <textarea
+                className={`${field} resize-y`}
+                rows={4}
+                maxLength={400}
+                value={brief.features}
+                onChange={(e) => set('features', e.target.value)}
+                placeholder={'Full-grain leather: Ages beautifully\nHolds 8 cards\nHand stitched'}
+              />
+            </Label>
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-ink">Tone</span>
+              <Choice<ToneId>
+                label="Tone"
+                options={TONES}
+                value={brief.tone}
+                onChange={(t) => {
+                  set('tone', t);
+                  setOverrides({});
+                  if (music !== 'none' && music !== 'custom') setMusic(toneToMusic(t));
+                }}
+              />
+            </div>
+            <div className="rounded-2xl border border-border bg-canvas-subtle/40 p-4 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-ink">Headline</span>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOverrides({});
+                      setSeed((s) => s + 1);
+                    }}
+                    className="px-3 py-2 rounded-xl border border-border bg-white text-xs font-semibold inline-flex items-center gap-1.5"
+                  >
+                    <Dices className="w-3.5 h-3.5" /> New idea
+                  </button>
+                  {aiReady && (
+                    <button
+                      type="button"
+                      onClick={improveWithAi}
+                      disabled={!photos.length || aiBusy}
+                      title="Sends a small copy of your main photo to Google Gemini to suggest wording"
+                      className="px-3 py-2 rounded-xl border border-border bg-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      {aiBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Write with AI
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="grid sm:grid-cols-2 gap-3">
+                <input aria-label="Headline, first part" className={`${field} bg-white`} maxLength={60} value={copy.hook} onChange={(e) => setOverrides((o) => ({ ...o, hook: e.target.value }))} />
+                <input aria-label="Headline, highlighted part" className={`${field} bg-white italic`} maxLength={60} value={copy.hookAccent} onChange={(e) => setOverrides((o) => ({ ...o, hookAccent: e.target.value }))} />
+              </div>
+              {aiReady && <p className="text-xs text-ink-secondary">Optional: “Write with AI” sends a small copy of your main photo to Google Gemini. Everything else stays on your device.</p>}
+            </div>
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Label text="Offer" note="optional">
+                <input className={field} maxLength={24} value={brief.offer} onChange={(e) => set('offer', e.target.value)} placeholder="20% off" />
+              </Label>
+              <Label text="Price" note="optional">
+                <input className={field} maxLength={16} value={brief.price} onChange={(e) => set('price', e.target.value)} placeholder="₹499 or $29" />
+              </Label>
+              <Label text="Button text">
+                <input className={field} maxLength={28} value={brief.cta} onChange={(e) => set('cta', e.target.value)} placeholder={copy.cta} />
+              </Label>
+              <Label text="Website or @handle" note="optional">
+                <input className={field} maxLength={40} value={brief.link} onChange={(e) => set('link', e.target.value)} placeholder="yourshop.com" />
+              </Label>
+            </div>
+          </Card>
+
+          {style === 'explainer' && loaded[0] && pins.length >= calloutLabels.length && (
+            <Card title="4. Pointers" hint="Drag each number onto the feature it describes.">
+              <PinEditor photo={loaded[0]} pins={pins} labels={calloutLabels} onMove={(i, pin) => setPins((all) => all.map((p, j) => (j === i ? pin : p)))} />
+              <ol className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-secondary list-decimal list-inside">
+                {calloutLabels.map((l, i) => (
+                  <li key={i}>{l}</li>
+                ))}
+              </ol>
+              {featureCount === 0 && <p className="text-xs text-ink-secondary">These are placeholder labels. Type your real features above to replace them.</p>}
+            </Card>
+          )}
+
+          <Card title="Brand" hint="Remembered on this device for your next ad.">
+            <div className="grid sm:grid-cols-2 gap-4">
+              <Label text="Brand name">
+                <input className={field} maxLength={32} value={brief.brand} onChange={(e) => set('brand', e.target.value)} placeholder="Your shop" />
+              </Label>
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-ink">Logo</span>
+                <div className="flex items-center gap-2">
+                  <label className="px-4 py-2.5 rounded-xl border border-border bg-white text-sm font-semibold cursor-pointer focus-within:ring-1 focus-within:ring-ink">
+                    {logo ? 'Change' : 'Upload'}
+                    <input
+                      type="file"
+                      accept="image/png,image/webp,image/jpeg,image/svg+xml"
+                      className="sr-only"
+                      onChange={async (e) => {
+                        const f = e.target.files?.[0];
+                        e.target.value = '';
+                        if (!f) return;
+                        try {
+                          const canvas = await loadPhoto(f, 600);
+                          setLogo({ canvas, data: canvas.toDataURL('image/png') });
+                        } catch (err) {
+                          setMessage((err as Error).message);
+                        }
+                      }}
+                    />
+                  </label>
+                  {logo && (
+                    <>
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img src={logo.data} alt="Your logo" className="h-9 max-w-[90px] object-contain rounded bg-stone-300 p-1" />
+                      <button type="button" onClick={() => setLogo(null)} className="text-xs font-semibold underline">
+                        Remove
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-ink">Colour</span>
+                <div className="flex items-center gap-2">
+                  <input type="color" aria-label="Accent colour" value={palette.accent} onChange={(e) => setAccent(e.target.value)} className="w-12 h-10 rounded-lg border border-border bg-white p-1" />
+                  <button type="button" onClick={() => setAccent(null)} aria-pressed={!accent} className={`px-3 py-2.5 rounded-xl border text-xs font-semibold ${accent ? 'bg-white border-border' : 'bg-ink text-white border-ink'}`}>
+                    Match photo
+                  </button>
+                </div>
+              </div>
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-ink">Background</span>
+                <Choice<ThemeId> label="Background" options={[{ id: 'dark', label: 'Dark' }, { id: 'light', label: 'Light' }]} value={theme} onChange={setTheme} />
+              </div>
+            </div>
+          </Card>
+
+          <Card title="Sound" hint="Built-in tracks are generated on your device and free to use anywhere.">
+            <Choice<MusicId>
+              label="Music"
+              options={customTrack ? [...TRACKS, { id: 'custom', label: customTrack.name.slice(0, 18) }] : TRACKS}
+              value={music}
+              onChange={setMusic}
+            />
+            {music !== 'none' && (
+              <Label text="Music volume">
+                <input type="range" min={0.1} max={1} step={0.05} value={volume} onChange={(e) => setVolume(Number(e.target.value))} className="w-full accent-ink" />
+              </Label>
+            )}
+            <div className="flex flex-wrap items-center gap-2">
+              <label className="px-3 py-2 rounded-xl border border-border bg-white text-xs font-semibold cursor-pointer hover:bg-canvas-subtle focus-within:ring-1 focus-within:ring-ink">
+                Use my own music
+                <input
+                  type="file"
+                  accept="audio/*"
+                  className="sr-only"
+                  onChange={async (e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = '';
+                    if (!f) return;
+                    try {
+                      setCustomTrack({ name: f.name, buffer: await decodeAudio(f) });
+                      setMusic('custom');
+                    } catch (err) {
+                      setMessage((err as Error).message);
+                    }
+                  }}
+                />
+              </label>
+              <VoiceRecorder voice={voice} maxSeconds={duration} onChange={setVoice} onError={setMessage} />
+            </div>
+          </Card>
+
+          <button type="button" onClick={reset} className="text-xs font-semibold text-ink-secondary inline-flex items-center gap-1.5 hover:text-ink">
+            <RotateCcw className="w-3.5 h-3.5" /> Start over
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

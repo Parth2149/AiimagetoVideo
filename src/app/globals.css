@@ -65,3 +65,73 @@ body {
   box-shadow: 0 1px 3px rgba(27, 24, 20, 0.04), 0 8px 24px -4px rgba(27, 24, 20, 0.05);
 }
 
+
+/* Long-form text on guides, about and privacy */
+.prose-page h2 {
+  font-size: 1.5rem;
+  line-height: 1.25;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  margin-top: 2.75rem;
+  scroll-margin-top: 6rem;
+}
+.prose-page h3 {
+  font-weight: 700;
+  margin-top: 1.75rem;
+}
+.prose-page p,
+.prose-page li {
+  color: #474d57;
+  line-height: 1.7;
+}
+.prose-page > p {
+  margin-top: 0.9rem;
+}
+.prose-page > ul,
+.prose-page > ol {
+  margin-top: 0.9rem;
+  padding-left: 1.25rem;
+  list-style: disc;
+}
+.prose-page > ol {
+  list-style: decimal;
+}
+.prose-page li + li {
+  margin-top: 0.5rem;
+}
+.prose-page strong {
+  color: var(--ink-color);
+}
+.prose-page a {
+  color: var(--ink-color);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.prose-page table {
+  width: 100%;
+  min-width: 34rem;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+.prose-page th,
+.prose-page td {
+  text-align: left;
+  vertical-align: top;
+  padding: 0.7rem 0.9rem 0.7rem 0;
+  border-bottom: 1px solid var(--border-color);
+}
+
+:focus-visible {
+  outline: 2px solid var(--ink-color);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

@@ -84,7 +84,7 @@ export default function OrderStatusPage() {
 
   // Polling: while order is not ready, poll every 2.5 seconds
   useEffect(() => {
-    if (!order || order.status === 'ready') return;
+    if (!order || order.status === 'ready' || order.status === 'failed') return;
 
     const interval = setInterval(() => {
       fetchOrder(true);
@@ -95,7 +95,7 @@ export default function OrderStatusPage() {
 
   // Cycle animation steps while in production
   useEffect(() => {
-    if (!order || order.status === 'ready') return;
+    if (!order || order.status === 'ready' || order.status === 'failed') return;
     const stepInterval = setInterval(() => {
       setActiveStep((prev) => (prev >= 3 ? 1 : prev + 1));
     }, 1800);
@@ -153,7 +153,7 @@ export default function OrderStatusPage() {
             <span className="text-xs font-mono text-ink-muted">ID: {order.id}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-ink">
-            {order.status === 'ready' ? 'Your Video Ad is Ready!' : 'Directing & Rendering Your Video Ad'}
+            {order.status === 'ready' ? 'Your video ad is ready' : order.status === 'failed' ? 'This video was not finished' : 'Making your video ad'}
           </h1>
         </div>
 
@@ -238,15 +238,15 @@ export default function OrderStatusPage() {
                   <AlertCircle className="w-4 h-4 text-rose-600" />
                   <span>Generation Failed</span>
                 </div>
-                <p className="text-xs text-rose-700 leading-relaxed font-mono break-all">
+                <p className="text-sm text-rose-700 leading-relaxed">
                   {(order as any).error_message || 'Vision analysis or video rendering failed. Please try again.'}
                 </p>
                 <div className="pt-1">
                   <Link
-                    href="/"
+                    href="/create"
                     className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-rose-300 text-xs font-semibold text-rose-800 shadow-sm hover:bg-rose-50 transition-colors"
                   >
-                    <span>Upload New Photo & Try Again</span>
+                    <span>Make it in the studio</span>
                   </Link>
                 </div>
               </div>
@@ -482,7 +482,7 @@ export default function OrderStatusPage() {
             <p className="text-xs text-ink-muted mt-5 text-center font-medium">
               {order.status === 'ready'
                 ? 'Finished commercial video ad playing above • Tap audio icon to listen'
-                : 'Rendering live video ad with human-directed typography...'}
+                : order.status === 'failed' ? '' : 'Your video is being made.'}
             </p>
           </div>
         </div>

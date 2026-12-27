@@ -138,12 +138,22 @@ export function getDatabase(): any {
   } catch {}
 
   try {
+    db.exec(`ALTER TABLE orders ADD COLUMN error_message TEXT;`);
+  } catch {}
+
+  try {
     db.exec(`ALTER TABLE orders ADD COLUMN photos_json TEXT;`);
   } catch {}
 
   try {
     db.exec(`ALTER TABLE orders ADD COLUMN cta_text TEXT;`);
   } catch {}
+
+  // Jobs live in memory, so anything unfinished from before a restart will never complete.
+  db.prepare(`
+    UPDATE orders SET status = 'failed', error_message = 'The server restarted before this video was finished.', updated_at = ?
+    WHERE status IN ('submitted', 'in_production')
+  `).run(Date.now());
 
   dbInstance = db;
   return dbInstance;

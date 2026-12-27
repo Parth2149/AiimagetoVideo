@@ -2,16 +2,26 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createOrder, getAllOrders, VideoStyle } from '@/lib/db';
 import { savePhotoFiles } from '@/lib/storage';
 import { isAdminAuthenticated } from '@/lib/auth';
-import { triggerAutoFulfill } from '@/lib/autoFulfill';
+import { serverRenderEnabled, triggerAutoFulfill } from '@/lib/autoFulfill';
+import { allow, clientIp } from '@/lib/rateLimit';
+
+const STYLES: VideoStyle[] = ['style1_explainer', 'style2_spotlight', 'style3_lifestyle'];
 
 export const dynamic = 'force-dynamic';
 
 export async function POST(request: NextRequest) {
+  if (!serverRenderEnabled) {
+    return NextResponse.json({ error: 'Videos are now made in your browser at /create.' }, { status: 410 });
+  }
+  if (!allow(`order:${clientIp(request)}`, 6, 3_600_000)) {
+    return NextResponse.json({ error: 'Too many videos this hour. Please try again later.' }, { status: 429 });
+  }
   try {
     const formData = await request.formData();
     const brief = (formData.get('brief') as string | null) || '';
     const ctaText = (formData.get('ctaText') as string | null) || (formData.get('cta') as string | null) || '';
-    const videoStyle = ((formData.get('videoStyle') as string) || 'style2_spotlight') as VideoStyle;
+    const wanted = formData.get('videoStyle') as VideoStyle;
+    const videoStyle = STYLES.includes(wanted) ? wanted : 'style2_spotlight';
 
     // Collect all uploaded images from 'images', 'images[]', 'photos', 'photos[]', or single 'photo'
     let rawFiles: File[] = [];
@@ -67,7 +77,6 @@ export async function POST(request: NextRequest) {
       success: true,
       token: order.token,
       orderId: order.id,
-      order,
     });
   } catch (err: any) {
     console.error('Error creating order:', err);

@@ -1,60 +1,73 @@
-import React from 'react';
+'use client';
+
+import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
-import { ArrowRight } from 'lucide-react';
+import { usePathname } from 'next/navigation';
+import { Menu, X } from 'lucide-react';
+
+const LINKS = [
+  { href: '/#styles', label: 'Styles' },
+  { href: '/tools', label: 'Free tools' },
+  { href: '/guides/video-ad-sizes', label: 'Size guide' },
+  { href: '/about', label: 'About' },
+];
 
 export default function Header() {
+  const [open, setOpen] = useState(false);
+  const pathname = usePathname();
+
+  useEffect(() => setOpen(false), [pathname]);
+
   return (
-    <header className="w-full border-b border-border/80 bg-canvas/90 backdrop-blur-md sticky top-0 z-40 transition-colors">
-      <div className="max-w-6xl mx-auto px-4 sm:px-6 h-18 sm:h-20 flex items-center justify-between">
-        {/* Brand with Big Prominent Logo */}
-        <Link href="/" className="flex items-center gap-3 sm:gap-3.5 group py-1">
-          <img
-            src="/logo.png"
-            alt="Videlto Logo"
-            className="h-10 sm:h-12 w-auto object-contain drop-shadow-sm transition-transform duration-200 group-hover:scale-105"
-          />
-          <div className="flex flex-col justify-center">
-            <span className="font-extrabold text-lg sm:text-xl tracking-tight text-ink flex items-center gap-1.5 leading-tight">
-              Videlto
-              <span className="text-[10px] uppercase font-mono px-1.5 py-0.5 text-stone-700 bg-stone-100 rounded border border-stone-200 font-semibold tracking-wider">
-                Studio
-              </span>
-            </span>
-            <span className="text-[11px] text-ink-muted hidden sm:inline font-medium leading-none">Commercial Video Ad Studio</span>
-          </div>
+    <header
+      className="sticky top-0 z-40 w-full border-b border-border bg-canvas/95 backdrop-blur"
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') setOpen(false);
+      }}
+    >
+      <a href="#content" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-ink focus:px-4 focus:py-2 focus:text-white">
+        Skip to content
+      </a>
+      <div className="mx-auto flex h-16 max-w-6xl items-center justify-between gap-4 px-4 sm:px-6">
+        <Link href="/" className="flex items-center gap-2.5">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/logo-small.webp" alt="" width={36} height={36} className="h-9 w-9 object-contain" />
+          <span className="text-xl font-extrabold tracking-tight text-ink">Videlto</span>
         </Link>
 
-        {/* Navigation Links */}
-        <nav className="hidden md:flex items-center gap-6 text-xs font-medium text-ink-secondary">
-          <Link href="/" className="hover:text-ink transition-colors">
-            Home
-          </Link>
-          <Link href="/create" className="hover:text-ink transition-colors flex items-center gap-1 text-ink font-semibold">
-            <span>Create Ad</span>
-            <span className="w-1.5 h-1.5 rounded-full bg-accent-peach" />
-          </Link>
-          <Link href="/#styles" className="hover:text-ink transition-colors">
-            Styles
-          </Link>
-          <Link href="/#how-it-works" className="hover:text-ink transition-colors">
-            How It Works
-          </Link>
-          <Link href="/about" className="hover:text-ink transition-colors">
-            About
-          </Link>
+        <nav aria-label="Main" className="hidden items-center gap-7 text-sm font-medium text-ink-secondary md:flex">
+          {LINKS.map((l) => (
+            <Link key={l.href} href={l.href} aria-current={pathname === l.href ? 'page' : undefined} className="hover:text-ink aria-[current=page]:text-ink">
+              {l.label}
+            </Link>
+          ))}
         </nav>
 
-        {/* Right Action */}
-        <div className="flex items-center gap-3">
-          <Link
-            href="/create"
-            className="btn-glossy px-4 py-2 rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-sm"
+        <div className="flex items-center gap-2">
+          {pathname !== '/create' && (
+            <Link href="/create" className="btn-glossy rounded-xl px-4 py-2.5 text-sm font-semibold">
+              Make a video
+            </Link>
+          )}
+          <button
+            type="button"
+            aria-expanded={open}
+            aria-controls="mobile-menu"
+            aria-label={open ? 'Close menu' : 'Open menu'}
+            onClick={() => setOpen((o) => !o)}
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-white md:hidden"
           >
-            <span>Create Video Ad</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </Link>
+            {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+          </button>
         </div>
       </div>
+      <nav id="mobile-menu" aria-label="Mobile" hidden={!open} className="border-t border-border px-4 py-2 md:hidden">
+        {LINKS.map((l) => (
+          <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="block border-b border-border py-3.5 text-base font-semibold text-ink last:border-0">
+            {l.label}
+          </Link>
+        ))}
+      </nav>
     </header>
   );
 }
