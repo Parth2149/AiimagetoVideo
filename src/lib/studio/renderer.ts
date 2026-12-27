@@ -299,7 +299,9 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     return { x: region.x + (region.w - w) / 2, y: region.y + (region.h - h) / 2, w, h };
   }
 
-  function drawPhoto(ctx: CanvasRenderingContext2D, photo: LoadedPhoto, box: Box, o: { alpha?: number; scale?: number; zoom?: number; dy?: number } = {}) {
+  const restFocus = (photo: LoadedPhoto) => (photo === hero ? centre : { x: 0.5, y: 0.5 });
+
+  function drawPhoto(ctx: CanvasRenderingContext2D, photo: LoadedPhoto, box: Box, o: { alpha?: number; scale?: number; zoom?: number; dy?: number; focus?: { x: number; y: number } } = {}) {
     const { alpha = 1, scale = 1, zoom = 1, dy = 0 } = o;
     if (alpha <= 0) return;
     ctx.save();
@@ -334,7 +336,7 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
       const s = Math.max(box.w / photo.canvas.width, box.h / photo.canvas.height) * zoom;
       const iw = photo.canvas.width * s;
       const ih = photo.canvas.height * s;
-      const c = photo === hero ? centre : { x: 0.5, y: 0.5 };
+      const c = o.focus ?? restFocus(photo);
       const x = clamp(-c.x * iw, box.w / 2 - iw, -box.w / 2);
       const y = clamp(-c.y * ih, box.h / 2 - ih, -box.h / 2);
       ctx.drawImage(photo.canvas, x, y, iw, ih);
@@ -354,8 +356,10 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
       ctx.drawImage(backdrop(index), 0, 0);
       const region = landscape
         ? { x: W * 0.5, y: H * 0.06, w: W * 0.46, h: H * 0.88 }
-        : { x: W * 0.04, y: safe.top * 0.9, w: W * 0.92, h: H * 0.56 };
-      drawPhoto(ctx, photo, photoBox(photo, region, true), { scale: 0.94 + (zoom - 1) * 0.4 });
+        : { x: W * 0.04, y: safe.top * 0.9, w: W * 0.92, h: H * 0.48 };
+      // The frame stays put and the camera moves inside it, so the photo never runs off the edges.
+      if (photo.cutout) drawPhoto(ctx, photo, photoBox(photo, region, true), { scale: 0.9 + (zoom - 1) * 0.3 });
+      else drawPhoto(ctx, photo, photoBox(photo, region, true), { zoom: 1 + (zoom - 1) * 1.15, focus: { x: fx, y: fy } });
     } else {
       const s = cover * zoom;
       const x = clamp(W / 2 - fx * iw * s, W - iw * s, 0);
@@ -468,9 +472,10 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
   }
 
   /** Badge on the top right corner of a photo, scaled down on small photos so it hides little of the product. */
-  function stickerOn(ctx: CanvasRenderingContext2D, box: Box, radius: number, age: number) {
-    const r = Math.min(radius * U, box.w * 0.17);
-    dealSticker(ctx, Math.min(box.x + box.w - r * 0.35, W - r - 20 * U), box.y + r * (project.paid ? 0.8 : 0.35), r, age);
+  function stickerOn(ctx: CanvasRenderingContext2D, box: Box, radius: number, age: number, low = Boolean(project.paid)) {
+    // Long offers need room to be readable, so the badge never gets tiny on narrow photos.
+    const r = Math.min(radius * U, Math.max(box.w * 0.17, 104 * U));
+    dealSticker(ctx, Math.min(box.x + box.w - r * 0.35, W - r - 20 * U), Math.max(r + 24 * U, box.y + r * (low ? 0.85 : 0.35)), r, age);
   }
 
   function ctaBlock(ctx: CanvasRenderingContext2D, box: Box, age: number, align: 'center' | 'left', linkColor: string) {
@@ -499,8 +504,8 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
   }
 
   /** Splits the working area into a text part and a photo part for the current shape. */
-  function split(textShare: number, footer = 0): { words: Box; photo: Box; foot: Box } {
-    const gap = 40 * U;
+  function split(textShare: number, footer = 0, space = 40): { words: Box; photo: Box; foot: Box } {
+    const gap = space * U;
     if (landscape) {
       const tw = area.w * 0.46;
       return {
@@ -529,7 +534,7 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     let y = L.words.y;
     if (landscape) y += area.h * 0.2;
     if (brandMark(ctx, hx, y + headH / 2, headH, align, C.text, easeOut(ramp(t, 0, 0.4)))) y += headH + 26 * U;
-    spaced(ctx, copy.eyebrow, hx, y + 14 * U, 25 * U, C.accent, easeOut(ramp(t, 0.05, 0.4)), align);
+    spaced(ctx, copy.sub || copy.eyebrow, hx, y + 14 * U, 25 * U, C.accent, easeOut(ramp(t, 0.05, 0.4)), align);
     y += 48 * U;
     const bottom = landscape ? L.words.y + L.words.h * 0.86 : L.words.y + L.words.h;
     // The first frame is what feeds show as a still, so the headline starts part way in.
@@ -666,25 +671,25 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     });
   }
 
-  function pointsScene(ctx: CanvasRenderingContext2D, t: number, len: number) {
-    const points = copy.points.filter(Boolean).slice(0, 3);
+  /** One photo, larger, with none to three features listed under it. */
+  function photoScene(ctx: CanvasRenderingContext2D, t: number, len: number, photo: LoadedPhoto, points: string[], badge: boolean) {
     const rowH = (project.format === '1:1' ? 82 : 100) * U;
-    const photo = photoAt(1);
     const listH = points.length * rowH;
+    const listGap = points.length ? 44 * U : 0;
     let list: Box;
     let region: Box;
     if (landscape) {
       const L = split(0);
       list = { ...L.words, y: area.y + (area.h - listH) / 2, h: listH };
-      region = L.photo;
+      region = points.length ? L.photo : area;
     } else {
-      region = { ...area, h: area.h - listH - 44 * U };
+      region = { ...area, h: area.h - listH - listGap };
       const real = photoBox(photo, region, true);
-      list = { x: area.x, y: real.y + real.h + 44 * U, w: area.w, h: listH };
+      list = { x: area.x, y: real.y + real.h + listGap, w: area.w, h: listH };
     }
     const box = photoBox(photo, region, true);
-    drawPhoto(ctx, photo, box, { zoom: lerp(1.05, 1, t / len), scale: lerp(0.97, 1, easeOut(ramp(t, 0, 0.5))) });
-    stickerOn(ctx, box, 120, t - 0.4);
+    drawPhoto(ctx, photo, box, { zoom: points.length ? lerp(1.08, 1, t / len) : lerp(1, 1.22, easeInOut(clamp(t / len))), scale: lerp(0.97, 1, easeOut(ramp(t, 0, 0.5))) });
+    if (badge) stickerOn(ctx, box, 120, t - 0.4);
     points.forEach((point, i) => {
       const p = easeOut(ramp(t, 0.15 + i * 0.22, 0.45));
       if (p <= 0) return;
@@ -729,29 +734,42 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
   const layer = makeCanvas(W, H);
 
   function drawExplainer(ctx: CanvasRenderingContext2D, time: number) {
+    const extra = photos.slice(1);
+    const points = copy.points.filter(Boolean);
     ctx.drawImage(backdrop(0), 0, 0);
     playScenes(ctx, time, [
       { weight: 2.6, draw: hookScene },
-      { weight: copy.callouts.some((c) => c.title) ? 3.9 : 0, draw: calloutScene },
-      { weight: copy.points.some(Boolean) ? 2 : 0, draw: pointsScene },
-      { weight: 2.2, draw: (c, t) => endScene(c, t, photoAt(photos.length > 2 ? 2 : 0)) },
+      copy.callouts.some((c) => c.title)
+        ? { weight: 3.9, draw: calloutScene }
+        : { weight: 2.4, draw: (c, t, len) => photoScene(c, t, len, hero, [], false) },
+      // Every extra photo gets its own scene. One extra photo carries all the features, several share them out.
+      ...extra.map((photo, i) => ({
+        weight: 1.9,
+        draw: (c: CanvasRenderingContext2D, t: number, len: number) =>
+          photoScene(c, t, len, photo, extra.length === 1 ? points : points.slice(i, i + 1), i === 0),
+      })),
+      { weight: 2.4, draw: (c, t) => endScene(c, t, hero) },
     ]);
   }
 
-  function playScenes(ctx: CanvasRenderingContext2D, time: number, scenes: { weight: number; draw: (c: CanvasRenderingContext2D, t: number, len: number) => void }[]) {
-    const live = scenes.filter((s) => s.weight > 0);
-    const total = live.reduce((a, s) => a + s.weight, 0);
-    const X = 0.3;
+  type Scene = { weight: number; draw: (c: CanvasRenderingContext2D, t: number, len: number) => void };
+
+  /** Plays scenes one after another over the shared backdrop, overlapping each cut so no frame is empty. */
+  function playScenes(ctx: CanvasRenderingContext2D, time: number, scenes: Scene[]) {
+    const total = scenes.reduce((a, s) => a + s.weight, 0);
+    const X = 0.32;
     let start = 0;
-    live.forEach((s, i) => {
+    scenes.forEach((s, i) => {
       const len = (s.weight / total) * T;
-      const from = start;
-      const to = start + len;
-      start = to;
-      const last = i === live.length - 1;
+      const first = i === 0;
+      const last = i === scenes.length - 1;
+      const from = first ? 0 : start - X / 2;
+      const to = start + len + X / 2;
+      start += len;
       if (time < from || (!last && time >= to)) return;
-      // Fade through the shared backdrop: out at the end of one scene, in at the start of the next.
-      const a = Math.min(i === 0 ? 1 : ramp(time, from, X), last ? 1 : 1 - ramp(time, to - X * 0.7, X * 0.7));
+      const fadeIn = first ? 1 : ramp(time, from, X);
+      const fadeOut = last ? 1 : 1 - ramp(time, to - X, X);
+      const a = Math.min(fadeIn, fadeOut);
       if (a >= 1) {
         s.draw(ctx, time - from, len);
         return;
@@ -760,7 +778,7 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
       lc.clearRect(0, 0, W, H);
       s.draw(lc, time - from, len);
       ctx.save();
-      ctx.globalAlpha = a;
+      ctx.globalAlpha = easeInOut(a);
       ctx.drawImage(layer, 0, 0);
       ctx.restore();
     });
@@ -769,7 +787,9 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
   /* -------------------------------------------------- style 2: spotlight */
 
   function drawSpotlight(ctx: CanvasRenderingContext2D, time: number) {
-    const L = split(0.3, 210 * U);
+    const square = project.format === '1:1';
+    // A square has little height, so the button row shrinks to leave the photo as much as possible.
+    const L = split(square ? (copy.sub || copy.callouts.length ? 0.37 : 0.29) : project.format === '4:5' ? 0.34 : 0.32, (square ? 150 : 210) * U, square ? 26 : 40);
     const beats = Math.max(photos.length, 1);
     const beatLen = T / beats;
     const beat = Math.min(beats - 1, Math.floor(time / beatLen));
@@ -789,30 +809,60 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, W, H);
 
+    // Features appear one at a time, large enough to read, instead of as one small line.
+    const lines = [copy.sub, ...copy.callouts.map((c) => (c.note ? `${c.title}: ${c.note}` : c.title))].filter(Boolean);
+    const lineLen = (T - 0.5) / Math.max(1, lines.length);
+    const lineAt = Math.min(lines.length - 1, Math.max(0, Math.floor((time - 0.5) / lineLen)));
+    const lineAge = time - 0.5 - lineAt * lineLen;
+
     const photo = photos[beat];
     const box = photoBox(photo, L.photo, true);
     const enter = beat === 0 ? easeOut(ramp(time, -0.3, 0.8)) : pop(ramp(inBeat, 0, 0.4));
-    drawPhoto(ctx, photo, box, {
-      alpha: clamp(enter * 1.5),
-      scale: lerp(0.88, 1, enter),
-      zoom: lerp(1, 1.12, easeInOut(clamp(inBeat / beatLen))),
-    });
-    stickerOn(ctx, box, 132, time - T * 0.3);
+    let zoom = lerp(1, 1.12, easeInOut(clamp(inBeat / beatLen)));
+    let focus: { x: number; y: number } | undefined;
+    // Cut-outs have no frame to hide growth, so they grow into the gap instead of over the button.
+    if (photo.cutout) zoom = lerp(0.92, 1, easeInOut(clamp(inBeat / beatLen)));
+    if (photos.length === 1 && !photo.cutout) {
+      // A single photo would feel still, so the camera visits a different detail with each line, then pulls back.
+      const stops = [restFocus(photo), ...copy.callouts.map((c) => ({ x: c.x, y: c.y }))];
+      const views = lines.map((_, i) => {
+        const k = copy.sub ? i : i + 1;
+        const back = i === lines.length - 1 && lines.length > 1;
+        return k === 0 || back || !stops[k] ? { ...restFocus(photo), z: 1.04 } : { ...stops[k], z: 1.3 };
+      });
+      if (views.length > 1) {
+        const to = views[lineAt];
+        const from = lineAt > 0 ? views[lineAt - 1] : { ...restFocus(photo), z: 1 };
+        const p = easeInOut(ramp(lineAge, -0.05, Math.min(1.1, lineLen * 0.7)));
+        zoom = lerp(from.z, to.z, p) * lerp(1, 1.03, clamp(lineAge / lineLen));
+        focus = { x: lerp(from.x, to.x, p), y: lerp(from.y, to.y, p) };
+      }
+    }
+    if (beat > 0 && inBeat < 0.35) {
+      // The last photo stays until the new one has arrived.
+      const before = photos[beat - 1];
+      drawPhoto(ctx, before, photoBox(before, L.photo, true), { alpha: 1 - ramp(inBeat, 0.05, 0.3), zoom: 1.12 });
+    }
+    drawPhoto(ctx, photo, box, { alpha: clamp(enter * 1.5), scale: lerp(0.88, 1, enter), zoom, focus });
+    // Kept below the feature line, which sits right above the photo.
+    stickerOn(ctx, box, 132, time - T * 0.3, true);
 
     const headH = 60 * U;
     let y = L.words.y + (landscape ? area.h * 0.12 : 0);
     if (brandMark(ctx, landscape ? L.words.x : W / 2, y + headH / 2, headH, align, C.text)) y += headH + 24 * U;
-    const subH = copy.sub ? 74 * U : 0;
+    const subH = lines.length ? (square ? 72 : 112) * U : 0;
     const box2: Box = { ...L.words, y, h: L.words.y + L.words.h - y - subH - (landscape ? area.h * 0.04 : 0) };
     const used = title(ctx, copy.hook, copy.hookAccent, box2, { align, age: time + 0.35, max: 112, valign: landscape ? 'top' : 'middle' });
-    if (copy.sub) {
-      text(ctx, copy.sub, { x: L.words.x, y: used.y + used.h + 14 * U, w: L.words.w, h: subH - 14 * U }, {
-        size: 32 * U,
-        min: 17 * U,
+    if (lines.length) {
+      const p = easeOut(ramp(lineAge, 0, 0.35));
+      const leaving = lineAt < lines.length - 1 ? 1 - ramp(lineAge, lineLen - 0.2, 0.2) : 1;
+      text(ctx, lines[lineAt], { x: L.words.x, y: used.y + used.h + 16 * U + (1 - p) * 18 * U, w: L.words.w, h: subH - 16 * U }, {
+        size: 40 * U,
+        min: 26 * U,
         weight: 600,
-        color: C.muted,
         align,
-        alpha: easeOut(ramp(time, 0.7, 0.5)),
+        alpha: p * leaving,
+        lead: 1.2,
       });
     }
     ctaBlock(ctx, landscape ? { ...L.foot, y: L.foot.y - 20 * U } : L.foot, time - T * 0.45, align, C.muted);
@@ -825,21 +875,21 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     // Story text always sits on a dark gradient over the photo, so pale accents are fine but dark ones are not.
     const accent = luminance(C.accent) < 0.22 ? white : C.accent;
     const lines: [string, string][] = [[copy.hook, copy.hookAccent]];
-    const beats = copy.points.filter(Boolean).slice(0, 2);
+    const beats = copy.points.filter(Boolean);
     if (beats.length) {
       beats.forEach((b) => {
         const [head, ...rest] = b.split(': ');
         lines.push([head, rest.join(': ')]);
       });
     }
-    else lines.push([copy.sub || copy.eyebrow, '']);
-    const shots = Math.max(lines.length + 1, photos.length);
+    else if (copy.sub) lines.push([copy.sub, '']);
+    const shots = Math.max(lines.length + 1, photos.length, 3);
     const len = T / shots;
     const X = Math.min(0.5, len * 0.35);
     const shotAt = Math.min(shots - 1, Math.floor(time / len));
     // With one photo, each shot frames a different detail; with several, each shot is a new angle.
     const focus = (i: number) => {
-      const c = photos.length === 1 && i > 0 && i < shots - 1 ? copy.callouts[(i - 1) % Math.max(1, copy.callouts.length)] : null;
+      const c = photos.length === 1 && i > 0 && i < shots - 1 ? copy.callouts[(i - 1) % Math.max(1, copy.callouts.length)] ?? { x: 0.42, y: 0.42 } : null;
       return c ? { x: c.x, y: c.y, z: 1.3 } : { x: 0.5, y: 0.5, z: 1.04 };
     };
     const shot = (i: number, alpha: number) => {
@@ -900,7 +950,7 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     function drawLine(target: CanvasRenderingContext2D) {
       const words: Box = { x: area.x, y: area.y + area.h * 0.52, w: landscape ? area.w * 0.66 : area.w, h: area.h * 0.46 };
       const used = title(target, line[0], line[1], words, { align, valign: 'bottom', age, max: shotAt === 0 ? 112 : 84, color: white, accentColor: accent, shadow: true });
-      if (shotAt === 0) spaced(target, copy.eyebrow, landscape ? area.x : W / 2, used.y - 26 * U, 25 * U, white, easeOut(ramp(age, 0, 0.4)), align);
+      if (shotAt === 0) spaced(target, copy.sub || copy.eyebrow, landscape ? area.x : W / 2, used.y - 26 * U, 25 * U, white, easeOut(ramp(age, 0, 0.4)), align);
     }
   }
 

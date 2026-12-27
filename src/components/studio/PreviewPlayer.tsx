@@ -84,14 +84,14 @@ export default function PreviewPlayer({ project, assets, soundtrack, paused = fa
 
   return (
     <div className="space-y-3">
-      <div className="flex justify-center rounded-3xl bg-canvas-subtle/60 border border-border/80 p-3 sm:p-4">
+      <div className="flex justify-center rounded-3xl bg-canvas-subtle/60 border border-border/80 p-3">
         <canvas
           ref={canvasRef}
           width={format.width}
           height={format.height}
           role="img"
           aria-label={`Preview of your ${format.label.toLowerCase()} video ad: ${project.copy.hook} ${project.copy.hookAccent}`}
-          className="block rounded-2xl shadow-floating bg-stone-900 max-w-full max-h-[56vh] lg:max-h-[calc(100vh-520px)] lg:min-h-[240px] w-auto h-auto"
+          className="block rounded-2xl shadow-floating bg-stone-900 max-w-full max-h-[52vh] lg:max-h-[max(260px,calc(100vh-385px))] w-auto h-auto"
           style={{ aspectRatio: `${format.width} / ${format.height}` }}
         />
       </div>

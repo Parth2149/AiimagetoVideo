@@ -101,7 +101,7 @@ export const LANDINGS: Record<string, Landing> = {
     ],
     faqs: [
       { q: 'Do I need to install an app?', a: 'No. It runs in an up-to-date browser on a phone or computer.' },
-      { q: 'Are my photos stored anywhere?', a: 'Photos added from your device stay in the browser tab and are gone when you close it. Your text, logo and settings are remembered on that device so the next video is quicker.' },
+      { q: 'Are my photos stored anywhere?', a: 'Photos added from your device stay in the browser tab and are gone when you close it. Your brand name, logo and settings are remembered on that device so the next video is quicker.' },
       { q: 'How long can the video be?', a: 'Between 6 and 20 seconds. The slider is in the Style section.' },
     ],
     related: ['/image-to-video', '/guides/product-photo-to-video-ad', '/tools/caption-generator'],

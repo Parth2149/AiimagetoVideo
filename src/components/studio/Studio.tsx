@@ -8,6 +8,7 @@ import {
   EMPTY_BRIEF,
   TONES,
   defaultDuration,
+  missingProduct,
   parseFeatures,
   toneToMusic,
   writeCopy,
@@ -39,7 +40,10 @@ const fonts = { display: display.style.fontFamily, sans: sans.style.fontFamily }
 
 const MAX_PHOTOS = 5;
 const MAX_BYTES = 25 * 1024 * 1024;
-const STORE = 'videlto.studio.v1';
+/** Brand and preferences: kept for the next ad. */
+const STORE = 'videlto.studio.v2';
+/** This ad's own words: survive a refresh, gone when the tab closes, so they never leak into another product's ad. */
+const DRAFT = 'videlto.draft.v2';
 
 const STYLES: { id: StyleId; name: string; what: string }[] = [
   { id: 'explainer', name: 'Explainer', what: 'Pointers label the features on your photo' },
@@ -68,11 +72,33 @@ interface Photo {
 
 type Overrides = Partial<Pick<AdCopy, 'eyebrow' | 'hook' | 'hookAccent' | 'sub'>>;
 
+type BrandBrief = Pick<BriefInput, 'brand' | 'category' | 'tone' | 'cta' | 'link'>;
+type DraftBrief = Pick<BriefInput, 'product' | 'features' | 'offer' | 'price'>;
+
+const EMPTY_DRAFT: DraftBrief = { product: '', features: '', offer: '', price: '' };
+
+interface Draft {
+  brief: DraftBrief;
+  overrides: Overrides;
+  seed: number;
+}
+
+const SAMPLE: BriefInput = {
+  ...EMPTY_BRIEF,
+  product: 'Double Burger & Fries',
+  brand: 'Corner Grill',
+  category: 'food',
+  features: 'Double patty: Stacked high\nMelted cheese\nCrispy fries: Straight from the fryer\nFresh salad',
+  offer: 'Combo deal',
+  price: '$9.99',
+  cta: 'Order now',
+  link: '@cornergrill',
+};
+
 interface Saved {
-  brief: BriefInput;
+  brief: BrandBrief;
   style: StyleId;
   format: FormatId;
-  duration: number;
   music: MusicId;
   volume: number;
   theme: ThemeId;
@@ -159,18 +185,23 @@ export default function Studio() {
   const [aiReady, setAiReady] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [restored, setRestored] = useState(false);
+  /** Holds the visitor's own text while the sample ad is on screen. */
+  const [beforeSample, setBeforeSample] = useState<BriefInput | null>(null);
+  const [lengthTouched, setLengthTouched] = useState(false);
+  /** Goes up with each new ad, which clears the finished videos of the last one. */
+  const [adNumber, setAdNumber] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
 
   /* ----------------------------------------------------- saved settings */
 
   useEffect(() => {
     try {
+      localStorage.removeItem('videlto.studio.v1'); // Kept product wording too, which leaked into the next ad.
       const saved = JSON.parse(localStorage.getItem(STORE) || 'null') as Partial<Saved> | null;
       if (saved) {
-        if (saved.brief) setBrief({ ...EMPTY_BRIEF, ...saved.brief });
+        if (saved.brief) setBrief((b) => ({ ...b, ...saved.brief }));
         if (saved.style) setStyle(saved.style);
         if (saved.format) setFormat(saved.format);
-        if (saved.duration) setDuration(saved.duration);
         if (saved.paid) setPaid(true);
         if (saved.music && saved.music !== 'custom') setMusic(saved.music);
         if (typeof saved.volume === 'number') setVolume(saved.volume);
@@ -185,15 +216,18 @@ export default function Studio() {
             .catch(() => {});
         }
       }
+      const draft = JSON.parse(sessionStorage.getItem(DRAFT) || 'null') as Partial<Draft> | null;
+      if (draft) {
+        if (draft.brief) setBrief((b) => ({ ...b, ...draft.brief }));
+        if (draft.overrides) setOverrides(draft.overrides);
+        if (draft.seed) setSeed(draft.seed);
+      }
     } catch {
       // Storage can be blocked or corrupt; the studio works without it.
     }
     const params = new URLSearchParams(window.location.search);
     const wanted = STYLE_ALIASES[params.get('style') ?? ''];
-    if (wanted) {
-      setStyle(wanted);
-      setDuration(defaultDuration(wanted));
-    }
+    if (wanted) setStyle(wanted);
     const size = FORMATS.find((f) => f.id === params.get('format'));
     if (size) setFormat(size.id);
     setRestored(true);
@@ -204,26 +238,38 @@ export default function Studio() {
   }, []);
 
   useEffect(() => {
-    if (!restored) return;
-    const data: Saved = { brief, style, format, duration, music, volume, theme, accent, logo: logo?.data ?? null, paid };
+    if (!restored || beforeSample) return;
+    const { product, features, offer, price, ...brand } = brief;
+    const draft: Draft = { brief: { product, features, offer, price }, overrides, seed };
+    const data: Saved = { brief: brand, style, format, music, volume, theme, accent, logo: logo?.data ?? null, paid };
     try {
       localStorage.setItem(STORE, JSON.stringify(data));
+      sessionStorage.setItem(DRAFT, JSON.stringify(draft));
     } catch {
       // Full or blocked storage only means settings are not remembered.
     }
-  }, [restored, brief, style, format, duration, music, volume, theme, accent, logo, paid]);
+  }, [restored, beforeSample, brief, overrides, seed, style, format, music, volume, theme, accent, logo, paid]);
 
   /* ------------------------------------------------------------- photos */
 
+  const leaveSample = useCallback(() => {
+    if (!beforeSample) return;
+    setBrief(beforeSample);
+    setOverrides({});
+    setBeforeSample(null);
+  }, [beforeSample]);
+
   const addFiles = useCallback(
-    async (files: File[]) => {
+    async (files: File[], sample = false) => {
       setMessage(null);
       const images = files.filter((f) => f.type.startsWith('image/') || /\.(jpe?g|png|webp|jfif|avif)$/i.test(f.name));
       if (!images.length) {
         if (files.length) setMessage('Please choose image files (JPG, PNG or WebP).');
         return;
       }
-      const room = MAX_PHOTOS - photos.length;
+      // Your own photo replaces the sample and its wording, rather than mixing with it.
+      const current = beforeSample && !sample ? [] : photos;
+      const room = MAX_PHOTOS - current.length;
       if (images.length > room) setMessage(`You can use up to ${MAX_PHOTOS} photos, so only the first ones were added.`);
       setLoadingPhotos(true);
       const added: Photo[] = [];
@@ -248,11 +294,17 @@ export default function Studio() {
       }
       setLoadingPhotos(false);
       if (!added.length) return;
-      if (!photos.length) setPins(suggestPins({ canvas: added[0].original, cutout: false }));
-      setPhotos((p) => [...p, ...added]);
+      if (!sample) leaveSample();
+      if (!current.length) setPins(suggestPins({ canvas: added[0].original, cutout: false }));
+      if (current !== photos) photos.forEach((p) => URL.revokeObjectURL(p.thumb));
+      setPhotos([...current, ...added]);
     },
-    [photos.length]
+    [photos, beforeSample, leaveSample]
   );
+
+  useEffect(() => {
+    if (!lengthTouched) setDuration(defaultDuration(style, photos.length));
+  }, [lengthTouched, style, photos.length]);
 
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
@@ -274,6 +326,7 @@ export default function Studio() {
     }
     photos.filter((p) => !next.some((n) => n.id === p.id)).forEach((p) => URL.revokeObjectURL(p.thumb));
     setPhotos(next);
+    if (!next.length) leaveSample();
   };
 
   const addFromUrl = async () => {
@@ -301,20 +354,10 @@ export default function Studio() {
     setLoadingPhotos(true);
     try {
       const blob = await (await fetch('/burger-and-fries.jpg')).blob();
-      if (!brief.product) {
-        setBrief((b) => ({
-          ...b,
-          product: 'Double Burger & Fries',
-          brand: 'Corner Grill',
-          category: 'food',
-          features: 'Double patty: Stacked high\nMelted cheese\nCrispy fries: Straight from the fryer\nFresh salad',
-          offer: 'Combo deal',
-          price: '$9.99',
-          cta: 'Order now',
-          link: '@cornergrill',
-        }));
-      }
-      await addFiles([new File([blob], 'sample-burger.jpg', { type: 'image/jpeg' })]);
+      await addFiles([new File([blob], 'sample-burger.jpg', { type: 'image/jpeg' })], true);
+      setBeforeSample(brief);
+      setBrief(SAMPLE);
+      setOverrides({});
     } catch {
       setMessage('The sample photo could not be loaded.');
     } finally {
@@ -331,7 +374,8 @@ export default function Studio() {
 
   const copy: AdCopy = useMemo(() => {
     const base = writeCopy(brief, seed);
-    return { ...base, ...overrides, callouts: applyPins(base.callouts, pins) };
+    const merged = { ...base, ...overrides };
+    return { ...merged, sub: missingProduct(brief.product, [merged.hook, merged.hookAccent]), callouts: applyPins(base.callouts, pins) };
   }, [brief, seed, overrides, pins]);
 
   const palette = useMemo(() => {
@@ -415,8 +459,31 @@ export default function Studio() {
     }
   };
 
+  const newAd = () => {
+    if (!window.confirm('Start a new ad? This removes the photos and wording. Your brand stays.')) return;
+    photos.forEach((p) => URL.revokeObjectURL(p.thumb));
+    setPhotos([]);
+    setPins([]);
+    setBrief({ ...(beforeSample ?? brief), ...EMPTY_DRAFT });
+    setBeforeSample(null);
+    setOverrides({});
+    setSeed(0);
+    setAdNumber((n) => n + 1);
+    setVoice(null);
+    setLengthTouched(false);
+    setMessage(null);
+    window.scrollTo({ top: 0 });
+  };
+
   const reset = () => {
-    if (!window.confirm('Clear your text, brand and settings? Your photos stay.')) return;
+    if (!window.confirm('Clear everything, including your saved brand, logo and settings?')) return;
+    photos.forEach((p) => URL.revokeObjectURL(p.thumb));
+    setPhotos([]);
+    setPins([]);
+    setBeforeSample(null);
+    setSeed(0);
+    setAdNumber((n) => n + 1);
+    setLengthTouched(false);
     setBrief(EMPTY_BRIEF);
     setOverrides({});
     setAccent(null);
@@ -444,7 +511,7 @@ export default function Studio() {
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
-        <div className="lg:col-span-5 lg:order-2 lg:sticky lg:top-24 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto lg:pr-1 space-y-4">
+        <div className="lg:col-span-5 lg:order-2 lg:sticky lg:top-20 space-y-3">
           <div role="group" aria-label="Video size" className="grid grid-cols-4 gap-2">
             {FORMATS.map((f) => (
               <button
@@ -462,28 +529,20 @@ export default function Studio() {
               </button>
             ))}
           </div>
-          {format === '9:16' && (
-            <label className="flex items-start gap-2 text-xs text-ink-secondary">
-              <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="mt-0.5 accent-ink" />
-              <span>
-                <strong className="text-ink">This is a paid ad.</strong> Keeps text above the button apps add to ads.
-              </span>
-            </label>
-          )}
           {assets ? (
             <PreviewPlayer project={shown} assets={assets} soundtrack={soundtrack} paused={exporting} />
           ) : (
             <button
               type="button"
               onClick={() => fileRef.current?.click()}
-              className="w-full min-h-[260px] lg:min-h-[420px] rounded-3xl border border-border bg-canvas-subtle/60 flex flex-col items-center justify-center gap-3 p-6 text-center"
+              className="w-full min-h-[260px] lg:min-h-[340px] rounded-3xl border border-border bg-canvas-subtle/60 flex flex-col items-center justify-center gap-3 p-6 text-center"
             >
               <ImagePlus className="w-8 h-8 text-ink-muted" />
               <span className="text-sm font-semibold text-ink">Your ad plays here</span>
               <span className="text-xs text-ink-secondary">Add a photo to see it move.</span>
             </button>
           )}
-          <ExportPanel project={project} assets={assets} soundtrack={soundtrack} brief={brief} onBusyChange={setExporting} />
+          <ExportPanel key={adNumber} project={project} assets={assets} soundtrack={soundtrack} brief={brief} onBusyChange={setExporting} />
         </div>
 
         <div className="lg:col-span-7 lg:order-1 space-y-5">
@@ -583,6 +642,9 @@ export default function Studio() {
                 Add
               </button>
             </form>
+            {beforeSample && (
+              <p className="text-sm text-ink bg-canvas-subtle rounded-xl p-3">This is a sample ad. Add your own photo and it replaces the sample, including the wording.</p>
+            )}
             {message && (
               <p role="alert" className="text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl p-3">
                 {message}
@@ -599,7 +661,6 @@ export default function Studio() {
                   aria-pressed={style === s.id}
                   onClick={() => {
                     setStyle(s.id);
-                    setDuration(defaultDuration(s.id));
                   }}
                   className={`p-4 rounded-2xl border text-left ${style === s.id ? 'border-ink ring-1 ring-ink bg-canvas-subtle/50' : 'border-border bg-white hover:border-border-strong'}`}
                 >
@@ -609,11 +670,25 @@ export default function Studio() {
               ))}
             </div>
             <Label text="Length" note={`${duration} seconds`}>
-              <input type="range" min={6} max={20} step={1} value={duration} onChange={(e) => setDuration(Number(e.target.value))} className="w-full accent-ink" />
+              <input type="range" min={6} max={20} step={1} value={duration} onChange={(e) => {
+                  setLengthTouched(true);
+                  setDuration(Number(e.target.value));
+                }} className="w-full accent-ink" />
             </Label>
+            {format === '9:16' && (
+              <label className="flex items-start gap-2 text-xs text-ink-secondary">
+                <input type="checkbox" checked={paid} onChange={(e) => setPaid(e.target.checked)} className="mt-0.5 h-4 w-4 accent-ink" />
+                <span>
+                  <strong className="text-ink">This is a paid ad.</strong> Keeps text above the button that apps add to paid ads.
+                </span>
+              </label>
+            )}
           </Card>
 
-          <Card title="3. Words" hint="Only what you type goes in the ad as a claim. Nothing is made up about your product.">
+          <Card title="3. Words" hint="The preview updates as you type. Nothing is made up about your product.">
+            {photos.length > 0 && !brief.product.trim() && (
+              <p className="text-sm text-ink bg-amber-50 border border-amber-200 rounded-xl p-3">Type the product name and two or three features. Without them the ad is only a photo and a general headline.</p>
+            )}
             <div className="grid sm:grid-cols-2 gap-4">
               <Label text="Product name">
                 <input className={field} maxLength={48} value={brief.product} onChange={(e) => set('product', e.target.value)} placeholder="Handmade leather wallet" />
@@ -700,15 +775,17 @@ export default function Studio() {
             </div>
           </Card>
 
-          {style === 'explainer' && loaded[0] && pins.length >= calloutLabels.length && (
-            <Card title="4. Pointers" hint="Drag each number onto the feature it describes.">
+          {loaded[0] && featureCount > 0 && pins.length >= calloutLabels.length && (style === 'explainer' || loaded.length === 1) && (
+            <Card
+              title={style === 'explainer' ? '4. Pointers' : '4. Camera stops'}
+              hint={style === 'explainer' ? 'Drag each number onto the feature it describes.' : 'The camera moves to each number as its feature appears. Drag them into place.'}
+            >
               <PinEditor photo={loaded[0]} pins={pins} labels={calloutLabels} onMove={(i, pin) => setPins((all) => all.map((p, j) => (j === i ? pin : p)))} />
               <ol className="grid sm:grid-cols-2 gap-x-4 gap-y-1 text-xs text-ink-secondary list-decimal list-inside">
                 {calloutLabels.map((l, i) => (
                   <li key={i}>{l}</li>
                 ))}
               </ol>
-              {featureCount === 0 && <p className="text-xs text-ink-secondary">These are placeholder labels. Type your real features above to replace them.</p>}
             </Card>
           )}
 
@@ -802,9 +879,14 @@ export default function Studio() {
             </div>
           </Card>
 
-          <button type="button" onClick={reset} className="text-xs font-semibold text-ink-secondary inline-flex items-center gap-1.5 hover:text-ink">
-            <RotateCcw className="w-3.5 h-3.5" /> Start over
-          </button>
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={newAd} className="px-4 py-2.5 rounded-xl border border-border bg-white text-sm font-semibold text-ink inline-flex items-center gap-2 hover:border-ink">
+              <RotateCcw className="w-4 h-4" /> New ad, same brand
+            </button>
+            <button type="button" onClick={reset} className="px-2 py-2.5 text-sm font-semibold text-ink-secondary underline underline-offset-4 hover:text-ink">
+              Clear everything
+            </button>
+          </div>
         </div>
       </div>
     </div>

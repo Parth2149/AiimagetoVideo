@@ -146,17 +146,6 @@ const CTAS: Record<CategoryId, string[]> = {
 };
 
 /** Neutral prompts used only until the user types real features. */
-const PLACEHOLDER_FEATURES: Record<CategoryId, [string, string][]> = {
-  general: [['The design', 'Seen up close'], ['The detail', 'Look closer'], ['The finish', 'Every angle'], ['The feel', 'In real life']],
-  food: [['The first bite', 'Look at that'], ['The texture', 'Up close'], ['The colours', 'Straight from the kitchen'], ['The plate', 'Ready to share']],
-  fashion: [['The cut', 'Seen up close'], ['The fabric', 'Look closer'], ['The colour', 'As it is'], ['The detail', 'Every angle']],
-  beauty: [['The texture', 'Seen up close'], ['The pack', 'Made to display'], ['The colour', 'As it is'], ['The ritual', 'Make it yours']],
-  tech: [['The build', 'Seen up close'], ['The controls', 'Within reach'], ['The finish', 'Every angle'], ['The size', 'See for yourself']],
-  home: [['The shape', 'Seen up close'], ['The material', 'Look closer'], ['The finish', 'Every angle'], ['The mood', 'In your space']],
-  auto: [['The stance', 'Every angle'], ['The lines', 'Seen up close'], ['The wheels', 'Look closer'], ['The cabin', 'Take a seat']],
-  service: [['The work', 'See for yourself'], ['The detail', 'Look closer'], ['The team', 'Ready to help'], ['The result', 'Up close']],
-};
-
 const HASHTAGS: Record<CategoryId, string[]> = {
   general: ['newarrival', 'shopsmall', 'productspotlight', 'musthave', 'shoponline', 'smallbusiness'],
   food: ['foodie', 'instafood', 'foodlover', 'foodreels', 'eatlocal', 'nowserving'],
@@ -194,43 +183,48 @@ export function parseFeatures(raw: string): { title: string; note: string }[] {
 
 /** Replaces {p}/{b} and drops hooks that need a value the user has not given. */
 function fill(hook: Hook, product: string, brand: string): Hook | null {
-  const needsBrand = hook.join(' ').includes('{b}');
-  if (needsBrand && !brand) return null;
+  const joined = hook.join(' ');
+  if ((joined.includes('{b}') && !brand) || (joined.includes('{p}') && !product)) return null;
   const [plain, accent] = hook.map((h) => h.replace('{p}', product).replace('{b}', brand));
   return [capitalise(plain), accent];
 }
 
+/** Used until a product is named. They say nothing specific, so they are true of anything. */
+const OPEN_HOOKS: Hook[] = [
+  ['Take a', 'closer look'],
+  ['See it', 'up close'],
+  ['Made to be', 'noticed'],
+];
+
 export function hookIdeas(b: BriefInput): Hook[] {
-  const product = clean(b.product) || clean(b.brand) || 'something new';
+  const product = clean(b.product);
   const all = [...CATEGORY_HOOKS[b.category], ...TONE_HOOKS[b.tone]];
-  return all.map((h) => fill(h, product, clean(b.brand))).filter((h): h is Hook => h !== null);
+  const ideas = all.map((h) => fill(h, product, clean(b.brand))).filter((h): h is Hook => h !== null);
+  return product ? ideas : [...OPEN_HOOKS, ...ideas];
+}
+
+/** The product name when the headline does not already say it, so every ad names the product. */
+export function missingProduct(product: string, hook: [string, string]): string {
+  const name = clean(product);
+  return name && !hook.join(' ').toLowerCase().includes(name.toLowerCase()) ? capitalise(name) : '';
 }
 
 export function writeCopy(b: BriefInput, seed: number): AdCopy {
   const product = clean(b.product);
   const features = parseFeatures(b.features);
-  const placeholders = PLACEHOLDER_FEATURES[b.category].map(([title, note]) => ({ title, note }));
   const hook = pick(hookIdeas(b), seed);
-  const source = features.length ? features : placeholders;
-  const callouts: Callout[] = source.slice(0, 4).map((f, i) => ({
+  const callouts: Callout[] = features.slice(0, 4).map((f, i) => ({
     ...f,
     x: [0.33, 0.67, 0.33, 0.67][i],
     y: [0.35, 0.35, 0.65, 0.65][i],
   }));
-  const withNotes = features.map((f) => (f.note ? `${f.title}: ${f.note}` : f.title));
-  const points = features.length ? withNotes.slice(0, 3) : [];
-  const sub = features.length
-    ? features.slice(0, 3).map((f) => f.title).join('  •  ')
-    : product && !hook.join(' ').toLowerCase().includes(product.toLowerCase())
-      ? capitalise(product)
-      : '';
   return {
     brand: clean(b.brand),
     eyebrow: pick(EYEBROWS[b.category], seed),
     hook: hook[0],
     hookAccent: hook[1],
-    sub,
-    points,
+    sub: missingProduct(product, hook),
+    points: features.slice(0, 3).map((f) => (f.note ? `${f.title}: ${f.note}` : f.title)),
     callouts,
     offer: clean(b.offer),
     price: clean(b.price),
@@ -243,8 +237,10 @@ export function toneToMusic(tone: ToneId): 'upbeat' | 'chill' | 'luxe' | 'energy
   return ({ punchy: 'upbeat', luxury: 'luxe', warm: 'chill', direct: 'energy' } as const)[tone];
 }
 
-export function defaultDuration(style: StyleId): number {
-  return style === 'explainer' ? 10 : 8;
+/** Long enough to read everything: a base length plus time for each extra photo. */
+export function defaultDuration(style: StyleId, photos = 1): number {
+  const base = style === 'spotlight' ? 8 : 10;
+  return Math.min(20, base + Math.max(0, photos - 1) * 2);
 }
 
 function slugTag(s: string): string {
@@ -256,7 +252,7 @@ export function hashtags(b: BriefInput, limit = 8): string[] {
   return Array.from(new Set([...own, ...HASHTAGS[b.category]])).slice(0, limit).map((t) => `#${t}`);
 }
 
-export function captions(b: BriefInput, copy?: Pick<AdCopy, 'cta'>): string[] {
+export function captions(b: BriefInput, copy?: Pick<AdCopy, 'cta' | 'hook' | 'hookAccent'>): string[] {
   const product = clean(b.product) || clean(b.brand) || 'our latest';
   const brand = clean(b.brand);
   const feats = parseFeatures(b.features);
@@ -267,7 +263,7 @@ export function captions(b: BriefInput, copy?: Pick<AdCopy, 'cta'>): string[] {
   const end = [cta, link].filter(Boolean).join(' → ');
   const deal = [offer, price && `Now ${price}`].filter(Boolean).join(' · ');
   const list = feats.map((f) => `✓ ${f.title}${f.note ? ` – ${f.note}` : ''}`).join('\n');
-  const [h1, h2] = hookIdeas(b)[0];
+  const [h1, h2] = copy ? [copy.hook, copy.hookAccent] : hookIdeas(b)[0];
   const tags = hashtags(b).join(' ');
   const join = (...rows: (string | false)[]) => rows.filter(Boolean).join('\n\n');
   return [

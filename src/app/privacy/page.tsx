@@ -33,7 +33,7 @@ export default function PrivacyPage() {
         </ul>
 
         <h2>What is saved on your device</h2>
-        <p>Your text, logo, colours and settings are kept in this browser’s local storage, so your next video is quicker to make. “Start over” in the video maker or clearing this site’s data in your browser removes them. Photos are not saved.</p>
+        <p>Your brand name, logo, colours and settings are kept in this browser’s local storage, so your next video is quicker to make. The wording of the ad you are working on is kept until you close the tab. “Clear everything” in the video maker removes both. Photos are not saved.</p>
 
         <h2>Cookies and tracking</h2>
         <p>Videlto does not set advertising or analytics cookies for visitors, and there is no visitor account.</p>

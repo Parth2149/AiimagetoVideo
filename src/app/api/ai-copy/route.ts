@@ -90,7 +90,8 @@ Rules:
 - Plain, natural words in the language of the seller's notes (English if empty). No emoji, no hashtags.
 - product: short product name, at most 5 words.
 - eyebrow: 1 to 3 words.
-- hook then hookAccent read as one headline: hook is 1 to 4 words, hookAccent is 1 to 4 words.
+- hook then hookAccent read as one headline of 4 to 8 words in total that makes someone want this item. Split it at a natural pause: hook 2 to 4 words, hookAccent 2 to 4 words. Example shape: "Crispy outside," + "soft inside". Say something specific that is visible in the photo. Do not use the offer, the price or words like combo, deal, sale or discount: they appear elsewhere in the ad.
+- Do not start with Discover, Introducing, Experience, Elevate or Unleash.
 - callouts: exactly 4 different visible features. title 1 to 3 words, note 2 to 5 words, x and y are the feature's position in the photo from 0 to 1 (left to right, top to bottom).`;
 
   const payload = JSON.stringify({
@@ -119,13 +120,17 @@ Rules:
         .map((c: Record<string, unknown>) => ({ title: str(c.title, 40), note: str(c.note, 48), x: unit(c.x), y: unit(c.y) }))
         .filter((c: { title: string }) => c.title);
       const hook = str(out.hook, 60);
-      if (!hook || callouts.length < 2) continue;
+      const hookAccent = str(out.hookAccent, 60);
+      const words = `${hook} ${hookAccent}`.split(' ').filter(Boolean).length;
+      // A headline this short or one that only repeats the offer is worse than the built-in ones.
+      const weak = !hook || !hookAccent || words < 3 || `${hook} ${hookAccent}`.toLowerCase() === str(b.offer, 30).toLowerCase();
+      if (weak || callouts.length < 2) continue;
       lastGoodModel = model;
       return NextResponse.json({
         product: str(out.product, 48),
         eyebrow: str(out.eyebrow, 30),
         hook,
-        hookAccent: str(out.hookAccent, 60),
+        hookAccent,
         callouts,
       });
     } catch (err) {
