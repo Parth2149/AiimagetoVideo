@@ -9,7 +9,7 @@ const NEUTRAL = new Set(
   meet see try get find say hello here comes come take look closer discover enjoy love choose pick grab have hold bring share
   make made want need ready waiting start starts today tonight now next time moment day table home hand hands way life
   hungry yet craving treat bite wear carry go goes going up out into over around together both plus then when where why what who how
-  let lets there just more than also yes please let’s`
+  let lets there just more than also yes please let’s meets after got calling cravings mood lunch dinner weekend`
     .split(/\s+/)
     .filter(Boolean)
 );
@@ -52,4 +52,49 @@ export function usesOnlyOwnWords(headline: string, facts: string[]): boolean {
     }
   }
   return own > 0;
+}
+
+export interface Headline {
+  hook: string;
+  hookAccent: string;
+}
+
+/** Openers that suit any product and so say little. Fine now and then, dull when repeated. */
+const PLAIN_OPENERS = new Set(['see', 'try', 'meet', 'get', 'enjoy', 'have', 'find', 'grab', 'discover']);
+
+/**
+ * Orders headlines so each one says something new: different facts first, then different openings.
+ * @param product the product name; headlines about a feature come before ones that only repeat it.
+ */
+export function mostVaried(headlines: Headline[], product: string, features: string[], max = 6): Headline[] {
+  const productWords = words(product);
+  const featureWords = features.map((f) => words(f).filter((w) => !NEUTRAL.has(w)));
+  const seen = new Set<string>();
+  const left = headlines
+    .map(({ hook, hookAccent }) => {
+      const tokens = words(`${hook} ${hookAccent}`);
+      const about = featureWords.flatMap((f, i) => (f.some((k) => tokens.some((t) => same(k, t))) ? [i] : []));
+      const named = productWords.some((k) => !NEUTRAL.has(k) && tokens.some((t) => same(k, t)));
+      return { hook, hookAccent, about, opener: tokens[0] ?? '', topic: about.length ? about.join() : named ? 'product' : 'other', text: tokens.join(' ') };
+    })
+    .filter((h) => !seen.has(h.text) && seen.add(h.text));
+
+  const topics = new Map<string, number>();
+  const openers = new Map<string, number>();
+  const picked: Headline[] = [];
+  while (left.length && picked.length < max) {
+    const score = (h: (typeof left)[number]) =>
+      Math.min(h.about.length, 2) - (PLAIN_OPENERS.has(h.opener) ? 1 : 0) - 2 * (topics.get(h.topic) ?? 0) - 1.5 * (openers.get(h.opener) ?? 0);
+    let best = 0;
+    left.forEach((h, i) => {
+      if (score(h) > score(left[best])) best = i;
+    });
+    const [h] = left.splice(best, 1);
+    // The same thing said a third time adds nothing.
+    if ((topics.get(h.topic) ?? 0) >= 2) continue;
+    topics.set(h.topic, (topics.get(h.topic) ?? 0) + 1);
+    openers.set(h.opener, (openers.get(h.opener) ?? 0) + 1);
+    picked.push({ hook: h.hook, hookAccent: h.hookAccent });
+  }
+  return picked;
 }

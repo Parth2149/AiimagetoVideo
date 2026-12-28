@@ -14,6 +14,7 @@ import {
   writeCopy,
   type BriefInput,
 } from '@/lib/studio/copywriter';
+import type { Headline } from '@/lib/studio/ownWords';
 import { applyPins, autoPalette, loadPhoto, paletteFromAccent, removeBackdrop, suggestPins } from '@/lib/studio/image';
 import { TRACKS, buildSoundtrack, decodeAudio } from '@/lib/studio/music';
 import {
@@ -185,6 +186,7 @@ export default function Studio() {
   const [aiReady, setAiReady] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
   const [aiNote, setAiNote] = useState<string | null>(null);
+  const spare = useRef<{ about: string; headlines: Headline[] }>({ about: '', headlines: [] });
   const [restored, setRestored] = useState(false);
   /** Holds the visitor's own text while the sample ad is on screen. */
   const [beforeSample, setBeforeSample] = useState<BriefInput | null>(null);
@@ -431,8 +433,16 @@ export default function Studio() {
       setAiNote('Type the product name or a feature first. AI only uses facts you give it.');
       return;
     }
-    setAiBusy(true);
     setAiNote(null);
+    // Spare suggestions from the last answer are used up before asking again.
+    const about = JSON.stringify([photos[0].id, brief.product, brief.features, brief.brand, brief.category, brief.tone]);
+    if (spare.current.about === about && spare.current.headlines.length) {
+      const [next, ...rest] = spare.current.headlines;
+      spare.current = { about, headlines: rest };
+      setOverrides({ hook: next.hook, hookAccent: next.hookAccent });
+      return;
+    }
+    setAiBusy(true);
     try {
       const source = loaded[0].canvas;
       const scale = Math.min(1, 640 / Math.max(source.width, source.height));
@@ -451,9 +461,11 @@ export default function Studio() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
       // Only the headline and the pointer positions change. The product name and features stay as typed.
-      const ideas: { hook: string; hookAccent: string }[] = data.headlines;
-      const fresh = ideas.find((h) => h.hook !== copy.hook || h.hookAccent !== copy.hookAccent) ?? ideas[0];
-      setOverrides({ hook: fresh.hook, hookAccent: fresh.hookAccent });
+      const ideas: Headline[] = data.headlines;
+      const fresh = ideas.filter((h) => h.hook !== copy.hook || h.hookAccent !== copy.hookAccent);
+      const [next, ...rest] = fresh.length ? fresh : ideas;
+      spare.current = { about, headlines: rest };
+      setOverrides({ hook: next.hook, hookAccent: next.hookAccent });
       setPins((old) => old.map((p, i) => data.pins[i] ?? p));
     } catch (err) {
       setAiNote((err as Error).message || 'AI writing is busy. The built-in writer still works.');
