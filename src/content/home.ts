@@ -60,11 +60,11 @@ export const HOME_FAQS: Faq[] = [
   },
   {
     q: 'Are my photos uploaded?',
-    a: 'No. Photos you add from your device are turned into a video inside your browser and are not sent to a server. There are two optional exceptions: if you paste an image link, our server fetches that image for you, and if you press “Write with AI”, a small copy of your main photo goes to Google Gemini to suggest wording.',
+    a: 'No. Photos you add from your device are turned into a video inside your browser and are not sent to a server. There are two optional exceptions: if you paste an image link, our server fetches that image for you, and if you press “Write with AI”, a small copy of your main photo and the words you typed go to Google Gemini to suggest a headline.',
   },
   {
     q: 'Does it use AI to change my product?',
-    a: 'No. Videlto animates your real photo with camera movement, text and music. It does not redraw the product, so the shape, label and colours stay as you photographed them. AI is only used to suggest wording, and only if you ask for it.',
+    a: 'No. Videlto animates your real photo with camera movement, text and music. It does not redraw the product, so the shape, label and colours stay as you photographed them. AI is only used to suggest a headline from your own words, and only if you ask for it.',
   },
   {
     q: 'What video sizes can I make?',

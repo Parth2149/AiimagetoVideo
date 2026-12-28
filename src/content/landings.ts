@@ -130,7 +130,7 @@ export const LANDINGS: Record<string, Landing> = {
         h2: 'Where AI helps, and where it gets in the way',
         body: [
           'AI is useful for a first draft of a headline. It is risky for the product itself: a generated video can bend a logo, change a stitch pattern or add a button that is not there, and a buyer may then receive something that does not match the ad.',
-          'So Videlto keeps the two apart. The picture is always your photo. The words come from what you type, with an AI draft as an option. If you never press the AI button, no AI is involved.',
+          'So Videlto keeps the two apart. The picture is always your photo. The words come from what you type, with an AI headline as an option. If you never press the AI button, no AI is involved.',
         ],
       },
       {
@@ -144,8 +144,8 @@ export const LANDINGS: Record<string, Landing> = {
     ],
     faqs: [
       { q: 'Will the product look different in the video?', a: 'No. The photo is moved, framed and, if you choose, cut out from a plain background. The product is not regenerated.' },
-      { q: 'What does the AI button send, and where?', a: 'A small copy of your main photo and the text you typed go to Google Gemini, which returns suggested wording. Nothing is sent unless you press the button.' },
-      { q: 'Does Videlto make up claims about my product?', a: 'The built-in writer only uses the facts you type. The AI option is told to describe only what is visible or stated, but AI can make mistakes, so read its suggestions before you publish.' },
+      { q: 'What does the AI button send, and where?', a: 'A small copy of your main photo and the text you typed go to Google Gemini, which returns suggested headlines. Nothing is sent unless you press the button.' },
+      { q: 'Does Videlto make up claims about my product?', a: 'No. The built-in writer only uses the facts you type. The AI option suggests a headline and never changes your features. A suggested headline with describing words you did not type is thrown away before you see it. Still read every headline before you publish.' },
     ],
     related: ['/ecommerce-video-ads', '/guides/product-photo-to-video-ad', '/tools/color-palette'],
   },

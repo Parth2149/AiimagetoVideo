@@ -28,7 +28,7 @@ export default function PrivacyPage() {
             <strong>Image link.</strong> If you paste a link to an image, our server downloads that image and passes it to your browser. We do not save the image.
           </li>
           <li>
-            <strong>Write with AI.</strong> If this button is available and you press it, a small copy of your main photo and the product details you typed go through our server to Google Gemini, which returns suggested wording. We do not save them. Google handles them under its own terms, so do not use the button with photos you want to keep private.
+            <strong>Write with AI.</strong> If this button is available and you press it, a small copy of your main photo and the product details you typed go through our server to Google Gemini, which returns suggested headlines. We do not save them. Google handles them under its own terms, so do not use the button with photos you want to keep private.
           </li>
         </ul>
 

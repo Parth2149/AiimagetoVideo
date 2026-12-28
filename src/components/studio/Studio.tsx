@@ -184,6 +184,7 @@ export default function Studio() {
   const [exporting, setExporting] = useState(false);
   const [aiReady, setAiReady] = useState(false);
   const [aiBusy, setAiBusy] = useState(false);
+  const [aiNote, setAiNote] = useState<string | null>(null);
   const [restored, setRestored] = useState(false);
   /** Holds the visitor's own text while the sample ad is on screen. */
   const [beforeSample, setBeforeSample] = useState<BriefInput | null>(null);
@@ -426,8 +427,12 @@ export default function Studio() {
 
   const improveWithAi = async () => {
     if (!photos[0] || aiBusy) return;
+    if (!brief.product.trim() && !brief.features.trim()) {
+      setAiNote('Type the product name or a feature first. AI only uses facts you give it.');
+      return;
+    }
     setAiBusy(true);
-    setMessage(null);
+    setAiNote(null);
     try {
       const source = loaded[0].canvas;
       const scale = Math.min(1, 640 / Math.max(source.width, source.height));
@@ -445,15 +450,13 @@ export default function Studio() {
       });
       const data = await res.json();
       if (!res.ok) throw new Error(data.error);
-      setBrief((b) => ({
-        ...b,
-        product: b.product || data.product,
-        features: data.callouts.map((c: { title: string; note: string }) => (c.note ? `${c.title}: ${c.note}` : c.title)).join('\n'),
-      }));
-      setPins((old) => data.callouts.map((c: { x: number; y: number }, i: number) => ({ x: c.x ?? old[i]?.x, y: c.y ?? old[i]?.y })));
-      setOverrides({ eyebrow: data.eyebrow, hook: data.hook, hookAccent: data.hookAccent });
+      // Only the headline and the pointer positions change. The product name and features stay as typed.
+      const ideas: { hook: string; hookAccent: string }[] = data.headlines;
+      const fresh = ideas.find((h) => h.hook !== copy.hook || h.hookAccent !== copy.hookAccent) ?? ideas[0];
+      setOverrides({ hook: fresh.hook, hookAccent: fresh.hookAccent });
+      setPins((old) => old.map((p, i) => data.pins[i] ?? p));
     } catch (err) {
-      setMessage((err as Error).message || 'AI writing is busy. The built-in writer still works.');
+      setAiNote((err as Error).message || 'AI writing is busy. The built-in writer still works.');
     } finally {
       setAiBusy(false);
     }
@@ -745,7 +748,7 @@ export default function Studio() {
                       type="button"
                       onClick={improveWithAi}
                       disabled={!photos.length || aiBusy}
-                      title="Sends a small copy of your main photo to Google Gemini to suggest wording"
+                      title="Sends your words and a small copy of your main photo to Google Gemini to suggest a headline"
                       className="px-3 py-2 rounded-xl border border-border bg-white text-xs font-semibold inline-flex items-center gap-1.5 disabled:opacity-50"
                     >
                       {aiBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />} Write with AI
@@ -757,7 +760,12 @@ export default function Studio() {
                 <input aria-label="Headline, first part" className={`${field} bg-white`} maxLength={60} value={copy.hook} onChange={(e) => setOverrides((o) => ({ ...o, hook: e.target.value }))} />
                 <input aria-label="Headline, highlighted part" className={`${field} bg-white italic`} maxLength={60} value={copy.hookAccent} onChange={(e) => setOverrides((o) => ({ ...o, hookAccent: e.target.value }))} />
               </div>
-              {aiReady && <p className="text-xs text-ink-secondary">Optional: “Write with AI” sends a small copy of your main photo to Google Gemini. Everything else stays on your device.</p>}
+              {aiNote && <p role="status" className="text-sm text-ink bg-amber-50 border border-amber-200 rounded-xl p-3">{aiNote}</p>}
+              {aiReady && (
+                <p className="text-xs text-ink-secondary">
+                  Optional: “Write with AI” sends the words you typed and a small copy of your main photo to Google Gemini. It suggests a headline from your own facts and never changes your features.
+                </p>
+              )}
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <Label text="Offer" note="optional">
