@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { allow, clientIp } from '@/lib/rateLimit';
 import { parseFeatures } from '@/lib/studio/copywriter';
-import { mostVaried, usesOnlyOwnWords, type Headline } from '@/lib/studio/ownWords';
+import { mostVaried, readable, usesOnlyOwnWords, type Headline } from '@/lib/studio/ownWords';
 
 export const dynamic = 'force-dynamic';
 
@@ -98,6 +98,7 @@ Headlines:
 - Spread them out: at least 4 pair two different features, at least 5 are about one feature each, covering every feature, and at most 2 only name the product.
 - Vary the shape: a pair, a question, an invitation, a moment of the day. At most 3 may start with See, Try, Meet, Get or Enjoy.
 - Example: notes "Linen shirt" with features "Loose fit" and "Coconut buttons" could give "Loose fit," + "coconut buttons", "Ready for a" + "loose fit?". "Soft linen" is not allowed, because soft is not in the notes.
+- Each headline must make sense on its own. Do not start with With, For or And. Never split a phrase from the notes between hook and hookAccent.
 - Natural, correct grammar. No emoji, no hashtags.
 
 Positions:
@@ -128,10 +129,11 @@ Positions:
       const options: Headline[] = (Array.isArray(out.headlines) ? out.headlines : [])
         .slice(0, 20)
         .map((h: Record<string, unknown>) => ({ hook: tidy(h?.hook), hookAccent: tidy(h?.hookAccent) }));
-      const good = options.filter(({ hook, hookAccent }) => {
+      const usable = options.filter(({ hook, hookAccent }) => {
         const count = `${hook} ${hookAccent}`.split(' ').length;
         return hook && hookAccent && count >= 3 && count <= 10 && usesOnlyOwnWords(`${hook}\n${hookAccent}`, [product, brand, ...lines]);
       });
+      const good = usable.map((h) => readable(h, [product, brand, ...lines])).filter((h): h is Headline => h !== null);
       lastGoodModel = model;
       if (!good.length) {
         answered = true;

@@ -59,6 +59,36 @@ export interface Headline {
   hookAccent: string;
 }
 
+/** A headline that starts or ends on one of these reads like half a sentence. */
+const NO_START = new Set(['with', 'for', 'and', 'or', 'of', 'on', 'at', 'to', 'from', 'by', 'in', 'as', 'plus', 'also', 'than', 'both']);
+const NO_END = new Set(['with', 'for', 'and', 'or', 'of', 'at', 'to', 'from', 'by', 'as', 'plus', 'than', 'a', 'an', 'the', 'your', 'our', 'my', 'its']);
+
+/**
+ * Drops half sentences, and moves the break between the two lines when it cuts one of the
+ * seller's phrases in two: "A double / patty with cheese" becomes "A double patty / with cheese".
+ */
+export function readable({ hook, hookAccent }: Headline, facts: string[]): Headline | null {
+  const first = hook.split(/\s+/).filter(Boolean);
+  const tokens = [...first, ...hookAccent.split(/\s+/).filter(Boolean)];
+  const all = words(tokens.join(' '));
+  if (!all.length || NO_START.has(all[0]) || NO_END.has(all[all.length - 1])) return null;
+
+  const phrases = facts.flatMap((f) => normal(f).split(/[.,;:!?–—|]+(?=\s|$)|\s-\s/)).map(words);
+  const cutsPhrase = (at: number) => {
+    const before = words(tokens.slice(0, at).join(' ')).pop();
+    const after = words(tokens.slice(at).join(' '))[0];
+    if (!before || !after) return true;
+    return phrases.some((p) => p.some((w, i) => i > 0 && same(p[i - 1], before) && same(w, after)));
+  };
+  const breaks = tokens
+    .map((_, i) => i)
+    // Never leave a lone "A" or "The" on the first line.
+    .filter((i) => i > 0 && !(i === 1 && NO_END.has(all[0])) && !cutsPhrase(i))
+    .sort((a, b) => Math.abs(a - first.length) - Math.abs(b - first.length));
+  if (!breaks.length) return null;
+  return { hook: tokens.slice(0, breaks[0]).join(' '), hookAccent: tokens.slice(breaks[0]).join(' ') };
+}
+
 /** Openers that suit any product and so say little. Fine now and then, dull when repeated. */
 const PLAIN_OPENERS = new Set(['see', 'try', 'meet', 'get', 'enjoy', 'have', 'find', 'grab', 'discover']);
 
