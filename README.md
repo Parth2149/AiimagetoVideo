@@ -7,6 +7,7 @@ Videos are made in the visitor's browser. The site needs no API key, no Python a
 ## What it does
 
 - **Three styles:** Explainer (pointers name the features), Spotlight (headline and offer badge) and Story (camera glides over a full-screen photo).
+- **Six templates:** sale, new arrival, festival, menu special, now open and product tour. Settings are in `src/lib/studio/templates.ts`, and their pages in `src/content/templates.ts`.
 - **Four sizes:** 9:16, 4:5, 1:1 and 16:9, one at a time or all together.
 - **Sound:** generated music, the user's own track, or a recorded voiceover.
 - **Brand:** logo, colour and name, remembered on the device.

@@ -1,3 +1,4 @@
+import type { AdTemplate } from './templates';
 import type { AdCopy, Callout, CategoryId, StyleId, ToneId } from './types';
 
 /**
@@ -181,11 +182,11 @@ export function parseFeatures(raw: string): { title: string; note: string }[] {
     });
 }
 
-/** Replaces {p}/{b} and drops hooks that need a value the user has not given. */
-function fill(hook: Hook, product: string, brand: string): Hook | null {
+/** Replaces {p}/{b}/{o} and drops hooks that need a value the user has not given. */
+function fill(hook: Hook, product: string, brand: string, occasion = ''): Hook | null {
   const joined = hook.join(' ');
-  if ((joined.includes('{b}') && !brand) || (joined.includes('{p}') && !product)) return null;
-  const [plain, accent] = hook.map((h) => h.replace('{p}', product).replace('{b}', brand));
+  if ((joined.includes('{b}') && !brand) || (joined.includes('{p}') && !product) || (joined.includes('{o}') && !occasion)) return null;
+  const [plain, accent] = hook.map((h) => h.replace('{p}', () => product).replace('{b}', () => brand).replace('{o}', () => occasion));
   return [capitalise(plain), accent];
 }
 
@@ -196,8 +197,17 @@ const OPEN_HOOKS: Hook[] = [
   ['Made to be', 'noticed'],
 ];
 
-export function hookIdeas(b: BriefInput): Hook[] {
+/** The kind of ad the visitor picked, and the festival or day it is for. */
+export interface TemplateChoice {
+  template: AdTemplate | null;
+  occasion?: string;
+}
+
+export function hookIdeas(b: BriefInput, choice?: TemplateChoice): Hook[] {
   const product = clean(b.product);
+  if (choice?.template) {
+    return choice.template.hooks.map((h) => fill(h, product, clean(b.brand), clean(choice.occasion ?? ''))).filter((h): h is Hook => h !== null);
+  }
   const all = [...CATEGORY_HOOKS[b.category], ...TONE_HOOKS[b.tone]];
   const ideas = all.map((h) => fill(h, product, clean(b.brand))).filter((h): h is Hook => h !== null);
   return product ? ideas : [...OPEN_HOOKS, ...ideas];
@@ -209,10 +219,11 @@ export function missingProduct(product: string, hook: [string, string]): string 
   return name && !hook.join(' ').toLowerCase().includes(name.toLowerCase()) ? capitalise(name) : '';
 }
 
-export function writeCopy(b: BriefInput, seed: number): AdCopy {
+export function writeCopy(b: BriefInput, seed: number, choice?: TemplateChoice): AdCopy {
+  const template = choice?.template;
   const product = clean(b.product);
   const features = parseFeatures(b.features);
-  const hook = pick(hookIdeas(b), seed);
+  const hook = pick(hookIdeas(b, choice), seed);
   const callouts: Callout[] = features.slice(0, 4).map((f, i) => ({
     ...f,
     x: [0.33, 0.67, 0.33, 0.67][i],
@@ -220,7 +231,7 @@ export function writeCopy(b: BriefInput, seed: number): AdCopy {
   }));
   return {
     brand: clean(b.brand),
-    eyebrow: pick(EYEBROWS[b.category], seed),
+    eyebrow: template?.eyebrow ?? pick(EYEBROWS[b.category], seed),
     hook: hook[0],
     hookAccent: hook[1],
     sub: missingProduct(product, hook),
@@ -228,7 +239,7 @@ export function writeCopy(b: BriefInput, seed: number): AdCopy {
     callouts,
     offer: clean(b.offer),
     price: clean(b.price),
-    cta: clean(b.cta) || pick(CTAS[b.category], seed),
+    cta: clean(b.cta) || (template?.cta ?? pick(CTAS[b.category], seed)),
     link: clean(b.link),
   };
 }

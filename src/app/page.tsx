@@ -6,6 +6,7 @@ import JsonLd from '@/components/site/JsonLd';
 import { EXAMPLES, HOME_FAQS, STEPS, STYLE_INFO } from '@/content/home';
 import { inGroup } from '@/content/pages';
 import { absolute, faqLd, freeToolLd, pageMeta, SITE_SUMMARY, SITE_URL } from '@/lib/site';
+import { TEMPLATES } from '@/lib/studio/templates';
 import { FORMATS } from '@/lib/studio/types';
 
 const DESCRIPTION =
@@ -64,6 +65,24 @@ export default function HomePage() {
             </li>
           ))}
         </ul>
+      </section>
+
+      <section>
+        <h2 className="text-3xl font-extrabold tracking-tight text-ink sm:text-4xl">Start from a template</h2>
+        <p className="mt-2 max-w-prose text-base text-ink-secondary">Each one sets the style, music and headline for a common kind of ad. You add the photo and the facts.</p>
+        <ul className="mt-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+          {TEMPLATES.map((t) => (
+            <li key={t.id}>
+              <Link href={`/create?template=${t.id}`} className="block h-full rounded-2xl border border-border bg-white p-5 hover:border-ink">
+                <span className="block font-bold text-ink">{t.name}</span>
+                <span className="mt-1 block text-sm leading-relaxed text-ink-secondary">{t.what}</span>
+              </Link>
+            </li>
+          ))}
+        </ul>
+        <Link href="/templates" className="mt-5 inline-block text-sm font-semibold text-ink underline underline-offset-4">
+          Watch an example of each template
+        </Link>
       </section>
 
       <section id="how-it-works" className="scroll-mt-24">
@@ -156,6 +175,7 @@ export default function HomePage() {
               'Turn one to five photos into a video of 6 to 20 seconds',
               'Export in 9:16, 4:5, 1:1 and 16:9',
               'Explainer, Spotlight and Story styles',
+              'Templates for sales, new arrivals, festivals, menus, shop openings and product tours',
               'Built-in music, own music and voiceover',
               'Remove plain photo backgrounds',
               'Brand logo and colours',

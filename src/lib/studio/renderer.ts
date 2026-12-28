@@ -472,9 +472,9 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
   }
 
   /** Badge on the top right corner of a photo, scaled down on small photos so it hides little of the product. */
-  function stickerOn(ctx: CanvasRenderingContext2D, box: Box, radius: number, age: number, low = Boolean(project.paid)) {
+  function stickerOn(ctx: CanvasRenderingContext2D, box: Box, radius: number, age: number, low = Boolean(project.paid), share = 0.17) {
     // Long offers need room to be readable, so the badge never gets tiny on narrow photos.
-    const r = Math.min(radius * U, Math.max(box.w * 0.17, 104 * U));
+    const r = Math.min(radius * U, Math.max(Math.min(box.w * share, box.h * 0.36), 104 * U));
     dealSticker(ctx, Math.min(box.x + box.w - r * 0.35, W - r - 20 * U), Math.max(r + 24 * U, box.y + r * (low ? 0.85 : 0.35)), r, age);
   }
 
@@ -845,7 +845,8 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     }
     drawPhoto(ctx, photo, box, { alpha: clamp(enter * 1.5), scale: lerp(0.88, 1, enter), zoom, focus });
     // Kept below the feature line, which sits right above the photo.
-    stickerOn(ctx, box, 132, time - T * 0.3, true);
+    if (project.bigOffer) stickerOn(ctx, box, 184, time + 0.25, true, 0.205);
+    else stickerOn(ctx, box, 132, time - T * 0.3, true);
 
     const headH = 60 * U;
     let y = L.words.y + (landscape ? area.h * 0.12 : 0);
@@ -875,13 +876,8 @@ export function createRenderer(project: AdProject, assets: StudioAssets): FrameR
     // Story text always sits on a dark gradient over the photo, so pale accents are fine but dark ones are not.
     const accent = luminance(C.accent) < 0.22 ? white : C.accent;
     const lines: [string, string][] = [[copy.hook, copy.hookAccent]];
-    const beats = copy.points.filter(Boolean);
-    if (beats.length) {
-      beats.forEach((b) => {
-        const [head, ...rest] = b.split(': ');
-        lines.push([head, rest.join(': ')]);
-      });
-    }
+    const beats = copy.callouts.filter((c) => c.title);
+    if (beats.length) beats.forEach((c) => lines.push([c.title, c.note]));
     else if (copy.sub) lines.push([copy.sub, '']);
     const shots = Math.max(lines.length + 1, photos.length, 3);
     const len = T / shots;

@@ -10,6 +10,7 @@ import RelatedLinks from './RelatedLinks';
 export default function LandingPage({ page }: { page: Landing }) {
   const crumbs = [
     { name: 'Home', path: '/' },
+    ...(page.parent ? [page.parent] : []),
     { name: page.crumb, path: page.path },
   ];
   return (
@@ -22,12 +23,15 @@ export default function LandingPage({ page }: { page: Landing }) {
             <p className="max-w-prose text-base leading-relaxed text-ink-secondary sm:text-lg">{page.answer}</p>
             <CreateButton href={page.createHref}>{page.cta}</CreateButton>
           </div>
-          <AutoVideo
-            src={page.video}
-            poster={page.poster}
-            label={page.videoLabel}
-            className={`mx-auto w-full rounded-2xl bg-ink object-cover ${page.square ? 'aspect-square max-w-[380px]' : 'aspect-[9/16] max-w-[260px]'}`}
-          />
+          <figure className="space-y-2 text-center">
+            <AutoVideo
+              src={page.video}
+              poster={page.poster}
+              label={page.videoLabel}
+              className={`mx-auto w-full rounded-2xl bg-ink object-cover ${page.square ? 'aspect-square max-w-[380px]' : 'aspect-[9/16] max-w-[260px]'}`}
+            />
+            {page.note && <figcaption className="mx-auto max-w-[260px] text-xs leading-snug text-ink-secondary">{page.note}</figcaption>}
+          </figure>
         </section>
       </div>
 

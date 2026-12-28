@@ -114,6 +114,8 @@ export interface AdProject {
   theme: ThemeId;
   /** Leaves extra room for the button and caption that apps add to paid vertical ads. */
   paid?: boolean;
+  /** Spotlight only: a larger offer badge that is there from the first frame. */
+  bigOffer?: boolean;
 }
 
 /** Widely used margins for paid 9:16 ads: about 14% at the top and 35% at the bottom. */

@@ -3,6 +3,8 @@ import type { Faq } from '@/lib/site';
 export interface Landing {
   path: string;
   crumb: string;
+  /** Page between Home and this one in the breadcrumb. */
+  parent?: { name: string; path: string };
   title: string;
   description: string;
   h1: string;
@@ -13,6 +15,8 @@ export interface Landing {
   video: string;
   poster: string;
   videoLabel: string;
+  /** Small line under the video. */
+  note?: string;
   square?: boolean;
   steps: { name: string; text: string }[];
   sections: { h2: string; body?: string[]; list?: { term: string; text: string }[] }[];

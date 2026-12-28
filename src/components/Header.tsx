@@ -7,6 +7,7 @@ import { Menu, X } from 'lucide-react';
 
 const LINKS = [
   { href: '/#styles', label: 'Styles' },
+  { href: '/templates', label: 'Templates' },
   { href: '/tools', label: 'Free tools' },
   { href: '/guides/video-ad-sizes', label: 'Size guide' },
   { href: '/about', label: 'About' },

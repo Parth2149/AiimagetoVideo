@@ -17,6 +17,7 @@ import {
 import type { Headline } from '@/lib/studio/ownWords';
 import { applyPins, autoPalette, loadPhoto, paletteFromAccent, removeBackdrop, suggestPins } from '@/lib/studio/image';
 import { TRACKS, buildSoundtrack, decodeAudio } from '@/lib/studio/music';
+import { OCCASIONS, TEMPLATES, getTemplate, type AdTemplate, type TemplateId } from '@/lib/studio/templates';
 import {
   FORMATS,
   type AdCopy,
@@ -82,6 +83,8 @@ interface Draft {
   brief: DraftBrief;
   overrides: Overrides;
   seed: number;
+  template: TemplateId | null;
+  occasion: string;
 }
 
 const SAMPLE: BriefInput = {
@@ -170,6 +173,9 @@ export default function Studio() {
   const [seed, setSeed] = useState(0);
   const [overrides, setOverrides] = useState<Overrides>({});
   const [pins, setPins] = useState<{ x: number; y: number }[]>([]);
+  const [templateId, setTemplateId] = useState<TemplateId | null>(null);
+  const [occasion, setOccasion] = useState('');
+  const template = getTemplate(templateId);
 
   const [theme, setTheme] = useState<ThemeId>('dark');
   const [accent, setAccent] = useState<string | null>(null);
@@ -194,6 +200,15 @@ export default function Studio() {
   /** Goes up with each new ad, which clears the finished videos of the last one. */
   const [adNumber, setAdNumber] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  /** Sets style, music and headline shape. Brand, colours and typed facts are left alone. */
+  const applyTemplate = useCallback((t: AdTemplate) => {
+    setTemplateId(t.id);
+    setStyle(t.style);
+    setMusic((m) => (m === 'none' || m === 'custom' ? m : t.music));
+    setOverrides({});
+    setSeed(0);
+  }, []);
 
   /* ----------------------------------------------------- saved settings */
 
@@ -224,11 +239,21 @@ export default function Studio() {
         if (draft.brief) setBrief((b) => ({ ...b, ...draft.brief }));
         if (draft.overrides) setOverrides(draft.overrides);
         if (draft.seed) setSeed(draft.seed);
+        if (draft.template) setTemplateId(getTemplate(draft.template)?.id ?? null);
+        if (draft.occasion) setOccasion(draft.occasion);
       }
     } catch {
       // Storage can be blocked or corrupt; the studio works without it.
     }
     const params = new URLSearchParams(window.location.search);
+    const linked = getTemplate(params.get('template'));
+    if (linked) {
+      applyTemplate(linked);
+      // Applied once. Left in the address, a refresh would undo a headline edited since.
+      params.delete('template');
+      const rest = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + (rest ? `?${rest}` : ''));
+    }
     const wanted = STYLE_ALIASES[params.get('style') ?? ''];
     if (wanted) setStyle(wanted);
     const size = FORMATS.find((f) => f.id === params.get('format'));
@@ -238,12 +263,12 @@ export default function Studio() {
       .then((r) => r.json())
       .then((d) => setAiReady(Boolean(d.enabled)))
       .catch(() => {});
-  }, []);
+  }, [applyTemplate]);
 
   useEffect(() => {
     if (!restored || beforeSample) return;
     const { product, features, offer, price, ...brand } = brief;
-    const draft: Draft = { brief: { product, features, offer, price }, overrides, seed };
+    const draft: Draft = { brief: { product, features, offer, price }, overrides, seed, template: templateId, occasion };
     const data: Saved = { brief: brand, style, format, music, volume, theme, accent, logo: logo?.data ?? null, paid };
     try {
       localStorage.setItem(STORE, JSON.stringify(data));
@@ -251,7 +276,7 @@ export default function Studio() {
     } catch {
       // Full or blocked storage only means settings are not remembered.
     }
-  }, [restored, beforeSample, brief, overrides, seed, style, format, music, volume, theme, accent, logo, paid]);
+  }, [restored, beforeSample, brief, overrides, seed, templateId, occasion, style, format, music, volume, theme, accent, logo, paid]);
 
   /* ------------------------------------------------------------- photos */
 
@@ -375,11 +400,17 @@ export default function Studio() {
     [photos]
   );
 
+  /** The visitor's facts, with the template's type of product standing in until they choose one. */
+  const facts: BriefInput = useMemo(() => {
+    const category = getTemplate(templateId)?.category;
+    return category && brief.category === 'general' ? { ...brief, category } : brief;
+  }, [brief, templateId]);
+
   const copy: AdCopy = useMemo(() => {
-    const base = writeCopy(brief, seed);
+    const base = writeCopy(facts, seed, { template: getTemplate(templateId), occasion });
     const merged = { ...base, ...overrides };
-    return { ...merged, sub: missingProduct(brief.product, [merged.hook, merged.hookAccent]), callouts: applyPins(base.callouts, pins) };
-  }, [brief, seed, overrides, pins]);
+    return { ...merged, sub: missingProduct(facts.product, [merged.hook, merged.hookAccent]), callouts: applyPins(base.callouts, pins) };
+  }, [facts, seed, overrides, pins, templateId, occasion]);
 
   const palette = useMemo(() => {
     if (accent) return paletteFromAccent(accent, theme);
@@ -387,8 +418,8 @@ export default function Studio() {
   }, [loaded, accent, theme]);
 
   const project: AdProject = useMemo(
-    () => ({ style, format, duration, copy, palette, theme, paid }),
-    [style, format, duration, copy, palette, theme, paid]
+    () => ({ style, format, duration, copy, palette, theme, paid, bigOffer: templateId === 'sale' }),
+    [style, format, duration, copy, palette, theme, paid, templateId]
   );
   const shown = useDeferredValue(project);
 
@@ -484,6 +515,8 @@ export default function Studio() {
     setOverrides({});
     setSeed(0);
     setAdNumber((n) => n + 1);
+    setTemplateId(null);
+    setOccasion('');
     setVoice(null);
     setLengthTouched(false);
     setMessage(null);
@@ -499,6 +532,8 @@ export default function Studio() {
     setSeed(0);
     setAdNumber((n) => n + 1);
     setLengthTouched(false);
+    setTemplateId(null);
+    setOccasion('');
     setBrief(EMPTY_BRIEF);
     setOverrides({});
     setAccent(null);
@@ -511,6 +546,16 @@ export default function Studio() {
   };
 
   const calloutLabels = copy.callouts.map((c) => c.title);
+  const examples = template?.examples;
+
+  /** The most useful missing fact, or nothing. */
+  const missing = (() => {
+    if (!photos.length) return null;
+    if (template?.needs === 'offer' && !brief.offer.trim() && !brief.price.trim()) return 'Type your real offer or price below, such as 20% off. It goes on the badge, and Videlto never makes one up.';
+    if (template?.needs === 'brand') return brief.brand.trim() || logo ? null : 'Type your shop name under Brand, so people know who is open.';
+    if (!brief.product.trim()) return 'Type the product name and two or three features. Without them the ad is only a photo and a general headline.';
+    return null;
+  })();
 
   return (
     <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
@@ -557,10 +602,50 @@ export default function Studio() {
               <span className="text-xs text-ink-secondary">Add a photo to see it move.</span>
             </button>
           )}
-          <ExportPanel key={adNumber} project={project} assets={assets} soundtrack={soundtrack} brief={brief} onBusyChange={setExporting} />
+          <ExportPanel key={adNumber} project={project} assets={assets} soundtrack={soundtrack} brief={facts} onBusyChange={setExporting} />
         </div>
 
         <div className="lg:col-span-7 lg:order-1 space-y-5">
+          <Card title="Start from a template" hint="Optional. Sets the style, music and headline. Your brand stays the same.">
+            <div role="group" aria-label="Ad template" className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {TEMPLATES.map((t) => (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={templateId === t.id}
+                  onClick={() => applyTemplate(t)}
+                  className={`p-3 rounded-2xl border text-left ${templateId === t.id ? 'border-ink ring-1 ring-ink bg-canvas-subtle/50' : 'border-border bg-white hover:border-border-strong'}`}
+                >
+                  <span className="block text-sm font-bold text-ink">{t.name}</span>
+                  <span className="block text-xs text-ink-secondary mt-0.5">{t.what}</span>
+                </button>
+              ))}
+            </div>
+            {templateId === 'festival' && (
+              <Label text="Festival or occasion">
+                <input className={field} list="occasions" maxLength={24} value={occasion} onChange={(e) => setOccasion(e.target.value)} placeholder="Diwali" />
+                <datalist id="occasions">
+                  {OCCASIONS.map((o) => (
+                    <option key={o} value={o} />
+                  ))}
+                </datalist>
+              </Label>
+            )}
+            {template && (
+              <button
+                type="button"
+                onClick={() => {
+                  setTemplateId(null);
+                  setOverrides({});
+                  setSeed(0);
+                }}
+                className="py-1 text-xs font-semibold text-ink-secondary underline underline-offset-4 hover:text-ink"
+              >
+                Stop using this template
+              </button>
+            )}
+          </Card>
+
           <Card title="1. Photos" hint={`Up to ${MAX_PHOTOS}. The first one is the main shot.`}>
             <input
               ref={fileRef}
@@ -701,12 +786,10 @@ export default function Studio() {
           </Card>
 
           <Card title="3. Words" hint="The preview updates as you type. Nothing is made up about your product.">
-            {photos.length > 0 && !brief.product.trim() && (
-              <p className="text-sm text-ink bg-amber-50 border border-amber-200 rounded-xl p-3">Type the product name and two or three features. Without them the ad is only a photo and a general headline.</p>
-            )}
+            {missing && <p className="text-sm text-ink bg-amber-50 border border-amber-200 rounded-xl p-3">{missing}</p>}
             <div className="grid sm:grid-cols-2 gap-4">
-              <Label text="Product name">
-                <input className={field} maxLength={48} value={brief.product} onChange={(e) => set('product', e.target.value)} placeholder="Handmade leather wallet" />
+              <Label text={templateId === 'now-open' ? 'What you are' : 'Product name'}>
+                <input className={field} maxLength={48} value={brief.product} onChange={(e) => set('product', e.target.value)} placeholder={examples?.product ?? 'Handmade leather wallet'} />
               </Label>
               <Label text="Type of product">
                 <select className={field} value={brief.category} onChange={(e) => set('category', e.target.value as CategoryId)}>
@@ -725,22 +808,25 @@ export default function Studio() {
                 maxLength={400}
                 value={brief.features}
                 onChange={(e) => set('features', e.target.value)}
-                placeholder={'Full-grain leather: Ages beautifully\nHolds 8 cards\nHand stitched'}
+                placeholder={examples?.features ?? 'Full-grain leather: Ages beautifully\nHolds 8 cards\nHand stitched'}
               />
             </Label>
-            <div className="space-y-1.5">
-              <span className="text-xs font-semibold text-ink">Tone</span>
-              <Choice<ToneId>
-                label="Tone"
-                options={TONES}
-                value={brief.tone}
-                onChange={(t) => {
-                  set('tone', t);
-                  setOverrides({});
-                  if (music !== 'none' && music !== 'custom') setMusic(toneToMusic(t));
-                }}
-              />
-            </div>
+            {/* A template brings its own headlines, so tone would do nothing. */}
+            {!template && (
+              <div className="space-y-1.5">
+                <span className="text-xs font-semibold text-ink">Tone</span>
+                <Choice<ToneId>
+                  label="Tone"
+                  options={TONES}
+                  value={brief.tone}
+                  onChange={(t) => {
+                    set('tone', t);
+                    setOverrides({});
+                    if (music !== 'none' && music !== 'custom') setMusic(toneToMusic(t));
+                  }}
+                />
+              </div>
+            )}
             <div className="rounded-2xl border border-border bg-canvas-subtle/40 p-4 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-xs font-semibold text-ink">Headline</span>
@@ -781,7 +867,7 @@ export default function Studio() {
             </div>
             <div className="grid sm:grid-cols-2 gap-4">
               <Label text="Offer" note="optional">
-                <input className={field} maxLength={24} value={brief.offer} onChange={(e) => set('offer', e.target.value)} placeholder="20% off" />
+                <input className={field} maxLength={24} value={brief.offer} onChange={(e) => set('offer', e.target.value)} placeholder={examples?.offer || '20% off'} />
               </Label>
               <Label text="Price" note="optional">
                 <input className={field} maxLength={16} value={brief.price} onChange={(e) => set('price', e.target.value)} placeholder="₹499 or $29" />
