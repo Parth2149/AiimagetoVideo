@@ -116,12 +116,23 @@ export function dominantColors(source: HTMLCanvasElement, count = 6): { hex: str
     buckets.set(key, e);
     total++;
   }
-  const picked: { r: number; g: number; b: number; n: number }[] = [];
+  const groups: { r: number; g: number; b: number; n: number }[] = [];
+  const chroma = (p: { r: number; g: number; b: number }) => (Math.max(p.r, p.g, p.b) - Math.min(p.r, p.g, p.b)) / 255;
   for (const e of Array.from(buckets.values()).sort((a, b) => b.n - a.n)) {
     const c = { r: e.r / e.n, g: e.g / e.n, b: e.b / e.n, n: e.n };
-    const near = picked.find((p) => Math.hypot(p.r - c.r, p.g - c.g, p.b - c.b) < 52);
+    // Greys only differ in brightness, so they need to be further apart to count as two colours.
+    const near = groups.find((p) => Math.hypot(p.r - c.r, p.g - c.g, p.b - c.b) < (Math.max(chroma(p), chroma(c)) < 0.12 ? 95 : 52));
     if (near) near.n += c.n;
-    else if (picked.length < count) picked.push(c);
+    else groups.push(c);
+  }
+  // A small area of strong colour matters more to the eye than another shade of grey.
+  const weight = (p: (typeof groups)[number]) => Math.sqrt(p.n) * (0.3 + chroma(p));
+  const left = groups.filter((p) => p.n >= total * 0.006);
+  const picked: typeof groups = [];
+  while (left.length && picked.length < count) {
+    // Prefer colours unlike the ones already chosen, so the palette is not six shades of one thing.
+    const score = left.map((c) => weight(c) * Math.min(1, ...picked.map((p) => (Math.hypot(p.r - c.r, p.g - c.g, p.b - c.b) / 150) ** 1.5)));
+    picked.push(...left.splice(score.indexOf(Math.max(...score)), 1));
   }
   const hex = (v: number) => Math.round(v).toString(16).padStart(2, '0');
   return picked

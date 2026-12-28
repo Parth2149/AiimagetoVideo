@@ -1,33 +1,35 @@
-import ArticleShell from '@/components/site/ArticleShell';
-import FaqList from '@/components/site/FaqList';
-import JsonLd from '@/components/site/JsonLd';
-import RelatedLinks from '@/components/site/RelatedLinks';
+import ToolPage from '@/components/site/ToolPage';
 import PaletteTool from '@/components/tools/PaletteTool';
-import { breadcrumbLd, faqLd, freeToolLd, pageMeta, type Faq } from '@/lib/site';
+import { pageMeta, type Faq } from '@/lib/site';
 
-const path = '/tools/color-palette';
-const name = 'Colour palette from image';
 const description = 'Get the main colours of any photo as hex and RGB codes. Copy them one at a time or as CSS. Free, and the photo stays on your device.';
-const crumbs = [
-  { name: 'Home', path: '/' },
-  { name: 'Free tools', path: '/tools' },
-  { name, path },
-];
 const faqs: Faq[] = [
-  { q: 'How are the colours chosen?', a: 'The tool groups similar pixels and lists up to six groups, leaving out near duplicates. Very small areas of colour may not appear.' },
+  { q: 'How are the colours chosen?', a: 'The tool groups similar pixels and lists up to six groups. It prefers strong colours to extra shades of grey, and leaves out near duplicates. If a small detail is missing, click it on the photo.' },
   { q: 'Which colour should I use for a button?', a: 'Pick a strong colour from the product that stands out from the background, then use the black or white label shown on the swatch for the button text.' },
   { q: 'Is my photo uploaded?', a: 'No. The colours are read inside your browser.' },
 ];
 
-export const metadata = pageMeta({ path, title: 'Colour Palette Generator From Image: Hex Codes | Videlto', description });
+export const metadata = pageMeta({ path: '/tools/color-palette', title: 'Colour Palette Generator From Image: Hex Codes | Videlto', description });
 
 export default function Page() {
   return (
-    <ArticleShell wide crumbs={crumbs} title="Get a colour palette from an image" intro="Add a photo to see its main colours as hex and RGB codes. Use them to match your ad text, packaging or website to the product.">
-      <JsonLd graph={[freeToolLd(name, path, description), breadcrumbLd(crumbs), faqLd(faqs)]} />
+    <ToolPage
+      id="palette"
+      title="Find the colours in any photo"
+      intro="Add a photo to see its main colours, or click anywhere on it to pick an exact one. Copy the codes for your ad, packaging or website."
+      description={description}
+      tips={{
+        h2: 'Using the colours in an ad',
+        items: [
+          { term: 'Button', text: 'Use the strongest colour from the product. It stands out and still belongs with the photo.' },
+          { term: 'Background', text: 'Use a dark or very pale colour from the photo, so the product stays the brightest thing in view.' },
+          { term: 'Text', text: 'Aim for a contrast of 4.5 to 1 or more for small text. The tool shows the number for black or white text.' },
+          { term: 'Keep to three', text: 'One background, one text colour and one strong colour are enough for most ads.' },
+        ],
+      }}
+      faqs={faqs}
+    >
       <PaletteTool />
-      <FaqList faqs={faqs} />
-      <RelatedLinks paths={['/create', '/tools/image-resizer', '/ai-product-video']} />
-    </ArticleShell>
+    </ToolPage>
   );
 }

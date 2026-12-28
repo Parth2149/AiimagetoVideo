@@ -4,11 +4,11 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Menu, X } from 'lucide-react';
+import { TOOLS } from '@/content/tools';
 
 const LINKS = [
-  { href: '/#styles', label: 'Styles' },
+  ...TOOLS.map((t) => ({ href: t.path, label: t.label })),
   { href: '/templates', label: 'Templates' },
-  { href: '/tools', label: 'Free tools' },
   { href: '/guides/video-ad-sizes', label: 'Size guide' },
   { href: '/about', label: 'About' },
 ];
@@ -36,9 +36,9 @@ export default function Header() {
           <span className="text-xl font-extrabold tracking-tight text-ink">Videlto</span>
         </Link>
 
-        <nav aria-label="Main" className="hidden items-center gap-7 text-sm font-medium text-ink-secondary md:flex">
+        <nav aria-label="Main" className="hidden h-full items-center gap-5 text-sm font-medium text-ink-secondary lg:flex xl:gap-7">
           {LINKS.map((l) => (
-            <Link key={l.href} href={l.href} aria-current={pathname === l.href ? 'page' : undefined} className="hover:text-ink aria-[current=page]:text-ink">
+            <Link key={l.href} href={l.href} aria-current={pathname === l.href ? 'page' : undefined} className="flex h-full items-center whitespace-nowrap border-b-2 border-transparent pt-0.5 hover:text-ink aria-[current=page]:border-ink aria-[current=page]:font-semibold aria-[current=page]:text-ink">
               {l.label}
             </Link>
           ))}
@@ -56,13 +56,13 @@ export default function Header() {
             aria-controls="mobile-menu"
             aria-label={open ? 'Close menu' : 'Open menu'}
             onClick={() => setOpen((o) => !o)}
-            className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-white md:hidden"
+            className="flex h-11 w-11 items-center justify-center rounded-xl border border-border bg-white lg:hidden"
           >
             {open ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
           </button>
         </div>
       </div>
-      <nav id="mobile-menu" aria-label="Mobile" hidden={!open} className="border-t border-border px-4 py-2 md:hidden">
+      <nav id="mobile-menu" aria-label="Mobile" hidden={!open} className="max-h-[calc(100dvh-4rem)] overflow-y-auto border-t border-border px-4 py-2 lg:hidden">
         {LINKS.map((l) => (
           <Link key={l.href} href={l.href} onClick={() => setOpen(false)} className="block border-b border-border py-3.5 text-base font-semibold text-ink last:border-0">
             {l.label}

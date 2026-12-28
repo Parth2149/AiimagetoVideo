@@ -2,7 +2,7 @@
 
 import React, { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Playfair_Display, Plus_Jakarta_Sans } from 'next/font/google';
-import { Dices, ImagePlus, Link2, Loader2, Lock, RotateCcw, Sparkles, Star, Upload, X } from 'lucide-react';
+import { Dices, Link2, Loader2, Lock, RotateCcw, Sparkles, Star, Upload, X } from 'lucide-react';
 import {
   CATEGORIES,
   EMPTY_BRIEF,
@@ -31,6 +31,7 @@ import {
   type ThemeId,
   type ToneId,
 } from '@/lib/studio/types';
+import AutoVideo from '@/components/site/AutoVideo';
 import ExportPanel from './ExportPanel';
 import PinEditor from './PinEditor';
 import PreviewPlayer from './PreviewPlayer';
@@ -557,17 +558,20 @@ export default function Studio() {
     return null;
   })();
 
+  /** Shown until there is a photo, and matched to the chosen template or style. */
+  const example = templateId ? `template-${templateId}` : style;
+
   return (
-    <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 py-8 sm:py-10">
-      <div className="mb-6 sm:mb-8 space-y-2">
-        <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-ink">Make a video ad from your photos</h1>
-        <p className="text-sm sm:text-base text-ink-secondary max-w-2xl">
-          Add a photo, type a few words, download an MP4. Free, no account, no watermark.
-        </p>
-        <p className="text-xs text-ink-secondary flex items-center gap-1.5">
-          <Lock className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
-          Videos are made on your device. Your photos are not uploaded.
-        </p>
+    <div className="flex-1 max-w-6xl w-full mx-auto px-4 sm:px-6 pt-6 pb-8 sm:pt-10 sm:pb-10">
+      <div className="mb-6 sm:mb-10 grid gap-3 lg:grid-cols-[1.35fr_1fr] lg:items-end lg:gap-12">
+        <h1 className="text-balance text-3xl font-extrabold leading-[1.02] tracking-[-0.025em] text-ink sm:text-6xl">Make a video ad from your photos</h1>
+        <div className="space-y-2 lg:pb-1">
+          <p className="text-sm leading-relaxed text-ink/85 sm:text-base">Add a photo, type a few words, download an MP4. Free, no account, no watermark.</p>
+          <p className="flex items-center gap-1.5 text-xs text-ink/85">
+            <Lock className="h-3.5 w-3.5 shrink-0" />
+            Videos are made on your device. Your photos are not uploaded.
+          </p>
+        </div>
       </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
@@ -592,17 +596,20 @@ export default function Studio() {
           {assets ? (
             <PreviewPlayer project={shown} assets={assets} soundtrack={soundtrack} paused={exporting} />
           ) : (
-            <button
-              type="button"
-              onClick={() => fileRef.current?.click()}
-              className="w-full min-h-[260px] lg:min-h-[340px] rounded-3xl border border-border bg-canvas-subtle/60 flex flex-col items-center justify-center gap-3 p-6 text-center"
-            >
-              <ImagePlus className="w-8 h-8 text-ink-muted" />
-              <span className="text-sm font-semibold text-ink">Your ad plays here</span>
-              <span className="text-xs text-ink-secondary">Add a photo to see it move.</span>
-            </button>
+            <figure className="rounded-3xl bg-white p-3 text-center shadow-card">
+              <AutoVideo
+                key={example}
+                src={`/showcase/${example}.mp4`}
+                poster={`/showcase/${example}.jpg`}
+                label={`Example ad in the ${template?.name ?? 'chosen'} ${template ? 'template' : 'style'}`}
+                className="mx-auto block aspect-[9/16] h-[42vh] max-w-full rounded-2xl bg-ink object-cover lg:h-[max(260px,calc(100vh-385px))]"
+              />
+              <figcaption className="pt-3 text-sm text-ink-secondary">
+                <span className="font-semibold text-ink">This is an example.</span> Add a photo and your ad plays here.
+              </figcaption>
+            </figure>
           )}
-          <ExportPanel key={adNumber} project={project} assets={assets} soundtrack={soundtrack} brief={facts} onBusyChange={setExporting} />
+          <ExportPanel key={adNumber} project={project} assets={assets} soundtrack={soundtrack} brief={facts} onBusyChange={setExporting} onAddPhoto={() => fileRef.current?.click()} />
         </div>
 
         <div className="lg:col-span-7 lg:order-1 space-y-5">

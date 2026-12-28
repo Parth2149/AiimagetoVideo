@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Download, Film, ImageDown, Loader2, Share2, X } from 'lucide-react';
+import { Download, Film, ImageDown, Loader2, Share2, X, Upload } from 'lucide-react';
 import { captions, type BriefInput } from '@/lib/studio/copywriter';
 import { exportCover, exportVideo } from '@/lib/studio/exporter';
 import { FORMATS, getFormat, type AdProject, type FormatId, type StudioAssets } from '@/lib/studio/types';
@@ -20,6 +20,8 @@ interface Props {
   soundtrack: AudioBuffer | null;
   brief: BriefInput;
   onBusyChange: (busy: boolean) => void;
+  /** Opens the photo picker. Used by the main button until there is a photo. */
+  onAddPhoto: () => void;
 }
 
 function saveFile(url: string, name: string) {
@@ -31,7 +33,7 @@ function saveFile(url: string, name: string) {
   a.remove();
 }
 
-export default function ExportPanel({ project, assets, soundtrack, brief, onBusyChange }: Props) {
+export default function ExportPanel({ project, assets, soundtrack, brief, onBusyChange, onAddPhoto }: Props) {
   const [progress, setProgress] = useState<{ format: FormatId; share: number; step: number; steps: number } | null>(null);
   const [made, setMade] = useState<Made[]>([]);
   const [error, setError] = useState<string | null>(null);
@@ -136,11 +138,10 @@ export default function ExportPanel({ project, assets, soundtrack, brief, onBusy
         <div className="space-y-2">
           <button
             type="button"
-            disabled={!assets}
-            onClick={() => run([project.format])}
+            onClick={() => (assets ? run([project.format]) : onAddPhoto())}
             className="btn-glossy w-full py-3.5 rounded-2xl font-bold text-base flex items-center justify-center gap-2"
           >
-            <Film className="w-4 h-4" />
+            {assets ? <Film className="w-4 h-4" /> : <Upload className="w-4 h-4" />}
             {assets ? 'Make my video' : 'Add a photo to start'}
           </button>
           <div className="grid grid-cols-2 gap-2">

@@ -1,14 +1,13 @@
-import Link from 'next/link';
 import ArticleShell from '@/components/site/ArticleShell';
 import JsonLd from '@/components/site/JsonLd';
-import { inGroup } from '@/content/pages';
+import ToolCards from '@/components/site/ToolCards';
+import { TOOLS } from '@/content/tools';
 import { absolute, breadcrumbLd, pageMeta } from '@/lib/site';
 
 const crumbs = [
   { name: 'Home', path: '/' },
   { name: 'Free tools', path: '/tools' },
 ];
-const tools = [{ path: '/create', name: 'Video ad maker', summary: 'Turn a product photo into an MP4 ad with text, music and your logo.' }, ...inGroup('tool').filter((p) => p.path !== '/tools')];
 
 export const metadata = pageMeta({
   path: '/tools',
@@ -18,23 +17,14 @@ export const metadata = pageMeta({
 
 export default function ToolsPage() {
   return (
-    <ArticleShell crumbs={crumbs} title="Free tools for product photos and posts" intro="Everything here is free and runs in your browser. No sign-up, and photos you add from your device stay on it.">
+    <ArticleShell wide crumbs={crumbs} title="Free tools for product photos and posts" intro="Everything here is free and runs in your browser. No sign-up, and photos you add from your device stay on it.">
       <JsonLd
         graph={[
           breadcrumbLd(crumbs),
-          { '@type': 'ItemList', itemListElement: tools.map((t, i) => ({ '@type': 'ListItem', position: i + 1, name: t.name, url: absolute(t.path) })) },
+          { '@type': 'ItemList', itemListElement: TOOLS.map((t, i) => ({ '@type': 'ListItem', position: i + 1, name: t.name, url: absolute(t.path) })) },
         ]}
       />
-      <ul className="divide-y divide-border border-y border-border">
-        {tools.map((t) => (
-          <li key={t.path} className="py-5">
-            <Link href={t.path} className="text-lg font-bold text-ink underline underline-offset-4">
-              {t.name}
-            </Link>
-            <p className="mt-1 text-sm leading-relaxed text-ink-secondary">{t.summary}</p>
-          </li>
-        ))}
-      </ul>
+      <ToolCards />
     </ArticleShell>
   );
 }

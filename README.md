@@ -12,7 +12,7 @@ Videos are made in the visitor's browser. The site needs no API key, no Python a
 - **Sound:** generated music, the user's own track, or a recorded voiceover.
 - **Brand:** logo, colour and name, remembered on the device.
 - **Extras:** plain background removal, cover image, captions and hashtags.
-- **Free tools:** image resizer, caption generator and colour palette, under `/tools`.
+- **Free tools:** image resizer, caption generator and colour palette, under `/tools`. Names, menu labels and page colours are in `src/content/tools.ts`.
 - **Optional AI:** a "Write with AI" button that appears only when `GEMINI_API_KEY` is set. It suggests a headline from the seller's own words (checked in `src/lib/studio/ownWords.ts`) and never changes the features.
 
 ## Run it
